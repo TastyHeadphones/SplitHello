@@ -237,6 +237,8 @@ impl Setup {
     async fn fetch(&self, request: &str) -> std::io::Result<String> {
         let mut tls = self.open(&self.device, vec![b"http/1.1".to_vec()]).await?;
         tls.write_all(request.as_bytes()).await?;
+        // What the socket did not take at once waits for this.
+        tls.flush().await?;
         let mut answer = Vec::new();
         let _ = tls.read_to_end(&mut answer).await;
         Ok(String::from_utf8(answer).unwrap())
@@ -247,6 +249,7 @@ impl Setup {
     async fn browse(&self, root: &CertificateDer<'static>) -> std::io::Result<(String, Option<Vec<u8>>)> {
         let mut tls = self.open(root, vec![b"h2".to_vec(), b"http/1.1".to_vec()]).await?;
         tls.write_all(b"ping").await?;
+        tls.flush().await?;
         let mut answer = String::new();
         let _ = tls.read_to_string(&mut answer).await;
         Ok((answer, tls.get_ref().1.alpn_protocol().map(<[u8]>::to_vec)))
