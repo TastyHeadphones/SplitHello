@@ -9,11 +9,13 @@ use crate::{State, write_log};
 
 static ON: AtomicBool = AtomicBool::new(false);
 
-/// Kept in the simulator app's own folder; elsewhere a new log per run.
+/// In the app's own cache folder; headless tests have none and get a new log
+/// per run.
 pub fn log_path() -> PathBuf {
-    #[cfg(target_os = "ios")]
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home).join("Library/Caches/bypass.log");
+    if let Some(dir) = nsh_core::cache_dir()
+        && std::fs::create_dir_all(&dir).is_ok()
+    {
+        return dir.join("bypass.log");
     }
     std::env::temp_dir().join(format!("bypass-{}.log", std::process::id()))
 }

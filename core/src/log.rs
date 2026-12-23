@@ -44,7 +44,14 @@ pub fn now() -> String {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let clock = seconds as libc::time_t;
     let mut t: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&clock, &mut t) };
+    #[cfg(unix)]
+    unsafe {
+        libc::localtime_r(&clock, &mut t)
+    };
+    #[cfg(windows)]
+    unsafe {
+        libc::localtime_s(&mut t, &clock)
+    };
     format!(
         "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
         t.tm_year + 1900,

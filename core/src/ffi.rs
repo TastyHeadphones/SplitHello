@@ -1,9 +1,7 @@
 //! The C interface the iOS extension links, and its Rust twin for the app.
 
 use std::{
-    ffi::{CStr, OsStr, c_char},
     net::Ipv4Addr,
-    os::unix::ffi::OsStrExt,
     path::Path,
     sync::{Arc, Mutex, mpsc},
     thread::JoinHandle,
@@ -26,6 +24,7 @@ static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
 /// Each connection takes two descriptors; the default allows 256 in all.
 fn raise_descriptor_limit() {
+    #[cfg(unix)]
     unsafe {
         let mut limit: libc::rlimit = std::mem::zeroed();
         if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 {
@@ -78,20 +77,30 @@ pub fn stop() {
     }
 }
 
-/// The port the proxy listens on, 0 when it could not start.
-///
-/// # Safety
-/// `log_path` is a NUL-terminated string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bypass_start(log_path: *const c_char) -> u16 {
-    if log_path.is_null() {
-        return 0;
-    }
-    let path = unsafe { CStr::from_ptr(log_path) };
-    start(Path::new(OsStr::from_bytes(path.to_bytes()))).unwrap_or(0)
-}
+/// What `ios/Tunnel/bypass_core.h` declares.
+#[cfg(target_os = "ios")]
+mod c {
+    use std::{
+        ffi::{CStr, OsStr, c_char},
+        os::unix::ffi::OsStrExt,
+        path::Path,
+    };
 
-#[unsafe(no_mangle)]
-pub extern "C" fn bypass_stop() {
-    stop();
+    /// The port the proxy listens on, 0 when it could not start.
+    ///
+    /// # Safety
+    /// `log_path` is a NUL-terminated string.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn bypass_start(log_path: *const c_char) -> u16 {
+        if log_path.is_null() {
+            return 0;
+        }
+        let path = unsafe { CStr::from_ptr(log_path) };
+        super::start(Path::new(OsStr::from_bytes(path.to_bytes()))).unwrap_or(0)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn bypass_stop() {
+        super::stop();
+    }
 }

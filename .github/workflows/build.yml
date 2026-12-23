@@ -1,0 +1,127 @@
+# Tests run on every push. The apps are built for a `v*` tag or by hand
+# (Actions > Build > Run workflow): macOS minutes count tenfold in a private
+# repository.
+name: Build
+
+on:
+  push:
+    branches: [main, ci]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NSH_VERSION: v0.10.1
+  RUST_VERSION: 1.100.1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install $RUST_VERSION --profile minimal && rustup default $RUST_VERSION
+      - run: cargo test --locked --manifest-path core/Cargo.toml
+
+  app:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || github.ref_name == 'ci'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ios, os: macos-latest, targets: "aarch64-apple-ios aarch64-apple-ios-sim", component: ios }
+          - { name: ios-simulator, os: macos-latest, targets: "aarch64-apple-ios aarch64-apple-ios-sim", component: ios }
+          - { name: macos, os: macos-latest, component: macos-linker, args: "--sign -" }
+          - { name: linux, os: ubuntu-24.04, args: "--format deb" }
+          - { name: windows, os: windows-latest }
+          - { name: android, os: ubuntu-24.04, targets: "aarch64-linux-android armv7-linux-androideabi", component: android }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      TARGET: ${{ matrix.name }}
+      # rustc can overflow its stack on the `windows` crate.
+      RUST_MIN_STACK: "268435456"
+    steps:
+      - uses: actions/checkout@v7
+
+      # rustfmt: without it QuickJS's iOS bindings do not link.
+      - name: Install Rust
+        run: |
+          rustup toolchain install $RUST_VERSION --profile minimal --component rustfmt
+          rustup default $RUST_VERSION
+          for target in ${{ matrix.targets }}; do rustup target add "$target"; done
+
+      - name: Install the Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Set up the Windows compiler
+        if: runner.os == 'Windows'
+        run: |
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
+          echo "RUSTC=$(rustup which rustc)" >> "$GITHUB_ENV"
+
+      - name: Install NSH
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL --retry 5 https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+
+      - name: Install NSH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" >> $env:GITHUB_PATH
+
+      - name: Add the NSH component
+        if: matrix.component
+        run: nsh component add ${{ matrix.component }}
+
+      - name: Check and test the app
+        if: matrix.name == 'linux'
+        run: nsh check && nsh test
+
+      - name: Build the VPN extension
+        if: startsWith(matrix.name, 'ios')
+        run: ios/build.sh
+
+      - name: Package
+        run: nsh package --target "$TARGET" ${{ matrix.args }} --out out
+
+      # Artifacts lose the executable bits of the files in them.
+      - name: Pack the app
+        run: |
+          mkdir dist
+          case $TARGET in
+            ios) mkdir Payload && mv out/Bypass.app Payload/ && zip -qry dist/Bypass-unsigned.ipa Payload ;;
+            ios-simulator | macos) (cd out && zip -qry "../dist/Bypass-$TARGET.zip" Bypass.app) ;;
+            linux) mv out/*.deb out/*.tar.gz dist/ ;;
+            windows) mv out/*.zip dist/ ;;
+            android) mv out/*.apk dist/ ;;
+          esac
+          ls -l dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bypass-${{ matrix.name }}
+          path: dist
+          if-no-files-found: error

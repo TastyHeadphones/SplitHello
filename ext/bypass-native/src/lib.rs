@@ -2,7 +2,7 @@
 //! and its export.
 //!
 //! On an iPhone the switch drives the VPN extension. Elsewhere (the iOS
-//! simulator, which has no VPN extensions, a Mac and headless tests) it runs
+//! simulator, which has no VPN extensions, other platforms and headless tests) it runs
 //! the same proxy inside the app, which other apps do not use by themselves.
 
 #[cfg_attr(all(target_os = "ios", not(target_abi = "sim")), path = "vpn.rs")]

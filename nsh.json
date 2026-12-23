@@ -16,6 +16,7 @@
   },
   "capabilities": {
     "share": true,
+    "windows": true,
     "fs": {
       "read": ["${dataDir}"]
     }
