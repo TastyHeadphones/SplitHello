@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "bypass-native",
+      "version": "0.1.0",
+      "path": "ext/bypass-native",
+      "module": "bypass-native"
+    },
+    {
+      "name": "nsh-extra",
+      "version": "0.10.1",
+      "source": "crates.io",
+      "checksum": "sha256-da4511a2b28a8759770fe6597698dd51d4cbff5a889c4f39363a50dd31b8c14e",
+      "dir": "nsh-extra/0.10.1",
+      "module": "nsh-extra"
+    }
+  ]
+}

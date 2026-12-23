@@ -1,0 +1,47 @@
+{
+  "name": "Bypass",
+  "id": "com.example.bypass",
+  "version": "1.0.0",
+  "build": 1,
+  "dependencies": {
+    "bypass-native": {
+      "path": "ext/bypass-native"
+    },
+    "nsh-extra": {
+      "version": "^0.10.1",
+      "features": [
+        "share"
+      ]
+    }
+  },
+  "capabilities": {
+    "share": true,
+    "fs": {
+      "read": ["${dataDir}"]
+    }
+  },
+  "ios": {
+    "entitlements": {
+      "com.apple.developer.networking.networkextension": [
+        "packet-tunnel-provider"
+      ],
+      "com.apple.security.application-groups": [
+        "group.com.example.bypass"
+      ]
+    },
+    "extensions": [
+      {
+        "path": "ios/build/iphoneos/Tunnel.appex",
+        "simulatorPath": "ios/build/iphonesimulator/Tunnel.appex",
+        "entitlements": {
+          "com.apple.developer.networking.networkextension": [
+            "packet-tunnel-provider"
+          ],
+          "com.apple.security.application-groups": [
+            "group.com.example.bypass"
+          ]
+        }
+      }
+    ]
+  }
+}

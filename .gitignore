@@ -1,0 +1,4 @@
+.nsh/
+target/
+ios/build/
+.DS_Store
