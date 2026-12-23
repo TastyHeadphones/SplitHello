@@ -31,7 +31,7 @@ function setOn(on: boolean) {
 async function exportLog(anchor?: ViewRef) {
   try {
     problem.set("");
-    await Share.show({ title: "Bypass log", files: [Bypass.exportLog()], anchor });
+    await Share.show({ title: "SplitHello log", files: [Bypass.exportLog()], anchor });
   } catch (error) {
     console.warn("export failed", error);
     problem.set("Could not export the log.");

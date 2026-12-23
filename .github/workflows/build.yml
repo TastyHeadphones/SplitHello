@@ -1,6 +1,6 @@
 # The engine's tests run on every push. The apps are built for a `v*` tag, a push
-# to the `ci` branch or by hand (Actions > Build > Run workflow), not each time:
-# macOS minutes count tenfold in a private repository.
+# to the `ci` branch or by hand (Actions > Build > Run workflow): a full build
+# takes half an hour.
 name: Build
 
 on:
@@ -112,8 +112,8 @@ jobs:
         run: |
           mkdir dist
           case $TARGET in
-            ios) mkdir Payload && mv out/Bypass.app Payload/ && zip -qry dist/Bypass-unsigned.ipa Payload ;;
-            ios-simulator | macos) (cd out && zip -qry "../dist/Bypass-$TARGET.zip" Bypass.app) ;;
+            ios) mkdir Payload && mv out/SplitHello.app Payload/ && zip -qry dist/SplitHello-unsigned.ipa Payload ;;
+            ios-simulator | macos) (cd out && zip -qry "../dist/SplitHello-$TARGET.zip" SplitHello.app) ;;
             linux) mv out/*.deb out/*.tar.gz dist/ ;;
             windows) mv out/*.zip dist/ ;;
             android) mv out/*.apk dist/ ;;
@@ -122,6 +122,6 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: bypass-${{ matrix.name }}
+          name: splithello-${{ matrix.name }}
           path: dist
           if-no-files-found: error

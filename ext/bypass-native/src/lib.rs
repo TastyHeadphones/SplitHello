@@ -106,7 +106,7 @@ fn export_to(dir: &Path) -> io::Result<PathBuf> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e),
     };
-    let path = dir.join("bypass-log.txt");
+    let path = dir.join("splithello-log.txt");
     fs::create_dir_all(dir)?;
     fs::write(&path, text)?;
     Ok(path)

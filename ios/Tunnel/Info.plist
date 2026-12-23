@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>en</string>
-	<key>CFBundleDisplayName</key><string>Bypass</string>
+	<key>CFBundleDisplayName</key><string>SplitHello</string>
 	<key>CFBundleExecutable</key><string>Tunnel</string>
 	<key>CFBundleIdentifier</key><string>@APP_ID@.Tunnel</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

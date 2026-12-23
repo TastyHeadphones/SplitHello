@@ -1,6 +1,7 @@
 # Bypass app: design
 
 Status: approved and built. Not yet run on an iPhone or from China.
+The app was renamed SplitHello afterwards.
 
 ## Intent
 

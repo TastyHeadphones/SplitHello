@@ -141,7 +141,7 @@ fn start(manager: Manager) {
         protocol.setProviderBundleIdentifier(Some(&NSString::from_str(&format!("{}.Tunnel", app_id()))));
         protocol.setServerAddress(Some(&NSString::from_str("On this iPhone")));
         manager.setProtocolConfiguration(Some(&protocol));
-        manager.setLocalizedDescription(Some(&NSString::from_str("Bypass")));
+        manager.setLocalizedDescription(Some(&NSString::from_str("SplitHello")));
         manager.setEnabled(true);
     }
     let saved = {
