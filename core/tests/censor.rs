@@ -35,18 +35,9 @@ enum Server {
     Dead,
 }
 
+/// Closing with no linger sends a reset.
 fn reset(stream: TcpStream) {
-    let stream = stream.into_std().unwrap();
-    let linger = libc::linger { l_onoff: 1, l_linger: 0 };
-    unsafe {
-        libc::setsockopt(
-            std::os::fd::AsRawFd::as_raw_fd(&stream),
-            libc::SOL_SOCKET,
-            libc::SO_LINGER,
-            (&raw const linger).cast(),
-            size_of::<libc::linger>() as u32,
-        );
-    }
+    stream.set_zero_linger().unwrap();
 }
 
 /// Starts the server and the proxy; gives the proxy's port, the server's, the

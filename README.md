@@ -30,6 +30,11 @@ nsh check && nsh test                        # app
 The simulator cannot run the VPN. There the switch only starts the proxy, on the
 port the log shows.
 
+GitHub Actions builds the app for iOS (unsigned), the simulator, macOS (Apple
+silicon), Linux, Windows and Android: Actions > Build > Run workflow, or push a
+`v*` tag. The apps are at the bottom of the run's page. Outside the iPhone, the
+switch only starts the proxy, as in the simulator.
+
 ## On an iPhone
 
 Needs a paid Apple Developer account.

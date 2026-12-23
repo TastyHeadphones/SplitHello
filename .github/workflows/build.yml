@@ -1,6 +1,6 @@
-# Tests run on every push. The apps are built for a `v*` tag or by hand
-# (Actions > Build > Run workflow): macOS minutes count tenfold in a private
-# repository.
+# The engine's tests run on every push. The apps are built for a `v*` tag, a push
+# to the `ci` branch or by hand (Actions > Build > Run workflow), not each time:
+# macOS minutes count tenfold in a private repository.
 name: Build
 
 on:

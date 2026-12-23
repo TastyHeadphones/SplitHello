@@ -151,7 +151,7 @@ fn remember<T>(map: &Mutex<HashMap<String, T>>, host: &str, value: T) {
 
 fn reason(error: &io::Error) -> &'static str {
     match error.kind() {
-        io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe => "reset",
+        io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted | io::ErrorKind::BrokenPipe => "reset",
         io::ErrorKind::TimedOut => "timeout",
         io::ErrorKind::ConnectionRefused => "refused",
         io::ErrorKind::UnexpectedEof => "closed",
