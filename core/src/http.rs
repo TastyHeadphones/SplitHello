@@ -96,6 +96,11 @@ impl Request {
         matches!(self.verb.as_str(), "GET" | "HEAD" | "OPTIONS")
     }
 
+    /// The same page over HTTPS.
+    pub fn https_url(&self) -> String {
+        format!("https://{}{}", self.authority, self.path)
+    }
+
     /// The head to send: each item is one TCP write.
     pub fn encode(&self, method: HttpMethod) -> Vec<Vec<u8>> {
         let Self { verb, authority, path, headers } = self;

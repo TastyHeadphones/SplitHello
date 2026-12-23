@@ -42,6 +42,7 @@ pub fn tail(path: &Path, max: u64) -> io::Result<String> {
 /// Local time, `2026-12-23 11:02:40`.
 pub fn now() -> String {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    #[allow(deprecated)] // its width is the platform's
     let clock = seconds as libc::time_t;
     let mut t: libc::tm = unsafe { std::mem::zeroed() };
     #[cfg(unix)]

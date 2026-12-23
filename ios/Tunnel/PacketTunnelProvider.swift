@@ -28,6 +28,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard let logPath else { return completionHandler(Failure.noSharedFolder) }
         let port = Int(bypass_start(logPath))
         guard port != 0 else { return completionHandler(Failure.noProxy) }
+        // The certificate's key stays on this device: not in backups either.
+        var key = URL(fileURLWithPath: logPath).deletingLastPathComponent().appendingPathComponent("authority.key")
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? key.setResourceValues(values)
 
         let proxy = NEProxySettings()
         let server = NEProxyServer(address: "127.0.0.1", port: port)

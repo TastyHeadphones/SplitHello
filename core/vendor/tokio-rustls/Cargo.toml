@@ -1,0 +1,53 @@
+[package]
+edition = "2021"
+rust-version = "1.71"
+name = "tokio-rustls-dotted"
+version = "0.26.6"
+build = false
+publish = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "Asynchronous TLS/SSL streams for Tokio using Rustls."
+homepage = "https://github.com/rustls/tokio-rustls"
+documentation = "https://docs.rs/tokio-rustls"
+readme = "README.md"
+categories = [
+    "asynchronous",
+    "cryptography",
+    "network-programming",
+]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rustls/tokio-rustls"
+
+[features]
+aws-lc-rs = ["aws_lc_rs"]
+aws_lc_rs = ["rustls/aws_lc_rs"]
+brotli = ["rustls/brotli"]
+default = [
+    "logging",
+    "tls12",
+    "aws_lc_rs",
+]
+early-data = []
+fips = ["rustls/fips"]
+logging = ["rustls/logging"]
+ring = ["rustls/ring"]
+tls12 = ["rustls/tls12"]
+zlib = ["rustls/zlib"]
+
+[lib]
+name = "tokio_rustls"
+path = "src/lib.rs"
+
+[dependencies.rustls]
+path = "../rustls"
+package = "rustls-dotted"
+features = ["std"]
+default-features = false
+
+[dependencies.tokio]
+version = "1.0"
+

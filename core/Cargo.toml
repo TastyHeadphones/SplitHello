@@ -11,10 +11,29 @@ crate-type = ["rlib", "staticlib"]
 
 [dependencies]
 libc = "0.2"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# rustls with one option added, `sni_trailing_dot`: see vendor/README.md.
+rustls = { package = "rustls-dotted", path = "vendor/rustls", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "1", features = ["rt", "net", "io-util", "time", "sync", "macros"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls = { package = "tokio-rustls-dotted", path = "vendor/tokio-rustls", default-features = false, features = ["ring", "tls12"] }
 webpki-roots = "1"
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std"] }
+# HTTP/3. Its TLS is the published rustls: the renamed copy is not one to it.
+quinn = { version = "0.11", default-features = false, features = ["rustls-ring", "runtime-tokio"] }
+rustls-quic = { package = "rustls", version = "0.23", default-features = false, features = ["ring", "std"] }
+h3 = "0.0.8"
+h3-quinn = "0.0.10"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
+bytes = "1"
+ring = "0.17"
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+time = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [profile.release]
 opt-level = "s"

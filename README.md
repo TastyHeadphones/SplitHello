@@ -3,33 +3,64 @@
 An iPhone app with one switch that tries to get past web censorship without a
 server. It has a live log you can export, and nothing else.
 
-A censor often decides what to block by reading the site's name in the first
-message of a connection, the TLS ClientHello. SplitHello runs a small proxy on
-the phone that splits that message, so the name never appears in one piece, and
-rewrites HTTP and DNS requests in similar ways. It tries each method in turn and
-remembers what works for each site.
+SplitHello runs a small proxy on the phone. For each site it tries the
+lightest way first and remembers what worked.
 
-**Status: experimental.** It works in the iOS Simulator and against a simulated
-censor. The VPN has not run on a real iPhone yet, and nothing has been tested
-from inside China.
+A site that is not blocked gets your browser's own connection, at most split
+into pieces. A blocked one usually needs more: the proxy connects to the site
+itself, checks the site's certificate, and shows your browser a certificate
+made on your phone.
+
+## The certificate
+
+Most blocked sites open only after you install and trust this phone's own
+certificate. With the switch on, open `http://splithello.internal/` and follow
+the log's instructions.
+
+Know what that means: for those sites SplitHello can read your traffic on the
+phone. The certificate's key is made on the phone and never sent anywhere.
+Remove the certificate if you stop using the app. Apps that pin their own
+certificates will not accept it.
+
+## What was measured
+
+The engine was run on cloud servers in Guangzhou and Beijing against 500 of the
+most popular sites blocked in China (December 2026).
+
+| | Guangzhou | Beijing |
+|---|---|---|
+| Normal page | 351 | 359 |
+| Error page, mostly 403 | 129 | 123 |
+| No answer | 20 | 18 |
+
+480 sites answered in both cities. The median time to the first byte was 1.7 s
+on a first visit and 0.8 s after that. Most error pages also appear without any
+censorship; about 33 appeared only through the engine.
+
+A data centre is not a phone network, and censorship changes. Treat the numbers
+as one snapshot.
+
+**Status: experimental.** It runs in the iOS Simulator. The VPN has not run on a
+real iPhone.
 
 ## Limits
 
-- Sites blocked by IP address stay unreachable. In China that includes much of
-  Google, YouTube, Telegram, X and Facebook.
-- It does not hide you. The network still sees which IP addresses you connect
-  to, and may notice the unusual packets.
+- Sites blocked by address stay unreachable without a server abroad: among them
+  Google, YouTube and Telegram.
+- A few sites blocked by name, such as Wattpad and OK.ru, found no way through.
+- It does not hide you. The network still sees which addresses you connect to.
 - Apps that ignore the system proxy are not covered.
+- WebSockets do not work on sites reached over HTTP/3.
 - The log, and any export of it, lists the sites visited. Remove what is private
   before posting one in an issue.
 
 ## Methods
 
-| | Tried in this order |
+| | Tried |
 |---|---|
-| HTTPS | TLS records split inside the site name, inside the handshake header, or with mixed versions; the first two again with TCP splitting; TCP splitting alone; unchanged |
-| HTTP | Absolute URL; `Host` split across TCP segments; absolute URL with HTTP/1.0; unchanged |
-| DNS | Three kinds of second question that hide the first; DNS over HTTPS; the system resolver |
+| HTTPS | TLS records split in several ways, with and without TCP splitting; an encrypted, dotted or missing site name; a content network's shared address; HTTP/3 |
+| HTTP | Absolute URL; `Host` split across TCP segments; absolute URL with HTTP/1.0; unchanged; redirect to HTTPS |
+| DNS | Three kinds of second question that hide the first; other regions' answers; DNS over HTTPS with an encrypted name; the system resolver |
 
 ## Build
 
@@ -72,6 +103,7 @@ nsh package --target ios --sign "Apple Development: …" --profile app.mobilepro
 ## Where things are
 
 - `core/`: the proxy and the evasion methods (Rust)
+- `core/vendor/`: rustls with one option added, see its README
 - `ios/`: the VPN extension (Swift)
 - `ext/bypass-native/`: what the screen calls to switch the VPN and read the log
 - `App.tsx`, `src/ui.tsx`: the screen

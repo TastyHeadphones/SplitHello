@@ -19,7 +19,7 @@ const WAIT: Duration = Duration::from_secs(5);
 async fn ask(resolver: &str, host: &str, method: DnsMethod) -> String {
     let socket = UdpSocket::bind("0.0.0.0:0").await.unwrap();
     let id = dns::random_id();
-    let query = dns::build_query(id, host, A, method).unwrap();
+    let query = dns::build_query(id, host, A, method, None).unwrap();
     socket.send_to(&query, (resolver, 53)).await.unwrap();
     let mut buf = [0; 2048];
     match timeout(WAIT, socket.recv_from(&mut buf)).await {

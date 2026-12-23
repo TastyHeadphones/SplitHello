@@ -20,13 +20,19 @@ pub fn log_path() -> PathBuf {
     std::env::temp_dir().join(format!("bypass-{}.log", std::process::id()))
 }
 
+/// Where the certificate is kept, so that it is installed only once.
+fn data_path() -> PathBuf {
+    nsh_core::data_dir()
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("bypass-{}", std::process::id())))
+}
+
 pub fn state() -> State {
     if ON.load(Ordering::SeqCst) { State::On } else { State::Off }
 }
 
 pub fn set_on(on: bool) {
     if on {
-        let started = bypass_core::ffi::start(&log_path());
+        let started = bypass_core::ffi::start(&log_path(), &data_path());
         write_log(match started {
             Some(_) => "NOTE no VPN here: only apps set to use this proxy go through it",
             None => "ERROR the proxy did not start",

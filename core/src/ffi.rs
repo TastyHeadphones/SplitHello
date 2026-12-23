@@ -12,6 +12,7 @@ use tokio::{net::TcpListener, sync::oneshot};
 use crate::{
     log::Log,
     proxy::{Config, serve},
+    renamed::Authority,
 };
 
 struct Running {
@@ -19,6 +20,14 @@ struct Running {
     stop: oneshot::Sender<()>,
     thread: JoinHandle<()>,
 }
+
+/// How to trust the certificate. A browser gets it through this proxy.
+const INSTALL: &str = if cfg!(target_os = "ios") {
+    "open http://splithello.internal/ in Safari, install it in Settings > General > VPN & Device Management, \
+     then turn it on in Settings > General > About > Certificate Trust Settings"
+} else {
+    "open http://splithello.internal/ in a browser that uses this proxy, then add the file to the trusted roots"
+};
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
 
@@ -35,13 +44,23 @@ fn raise_descriptor_limit() {
 }
 
 /// Starts the proxy on a free loopback port, or gives the running one's.
-pub fn start(log_path: &Path) -> Option<u16> {
+/// This device's certificate is kept in `data`.
+pub fn start(log_path: &Path, data: &Path) -> Option<u16> {
     let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(running) = running.as_ref() {
         return Some(running.port);
     }
     raise_descriptor_limit();
     let log = Arc::new(Log::new(log_path));
+    let authority = match Authority::open(data) {
+        Ok(authority) => Some(Arc::new(authority)),
+        Err(e) => {
+            log.line(&format!("ERROR no certificate, so fewer sites open: {e}"));
+            None
+        }
+    };
+    let has_certificate = authority.is_some();
+    let config = Config { authority, ..Config::default() };
     let (stop, stopped) = oneshot::channel();
     let (ready, port) = mpsc::channel();
     let thread = std::thread::Builder::new()
@@ -54,9 +73,12 @@ pub fn start(log_path: &Path) -> Option<u16> {
                 let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await else { return };
                 let Ok(addr) = listener.local_addr() else { return };
                 log.line(&format!("START proxy on {addr}"));
+                if has_certificate {
+                    log.line(&format!("NOTE most blocked sites need this device's certificate, once: {INSTALL}"));
+                }
                 let _ = ready.send(addr.port());
                 tokio::select! {
-                    () = serve(listener, Config::default(), log.clone()) => {}
+                    () = serve(listener, config, log.clone()) => {}
                     _ = stopped => {}
                 }
                 log.line("STOP proxy");
@@ -96,7 +118,9 @@ mod c {
             return 0;
         }
         let path = unsafe { CStr::from_ptr(log_path) };
-        super::start(Path::new(OsStr::from_bytes(path.to_bytes()))).unwrap_or(0)
+        let log = Path::new(OsStr::from_bytes(path.to_bytes()));
+        // The app's shared folder, which outlives both processes.
+        log.parent().and_then(|data| super::start(log, data)).unwrap_or(0)
     }
 
     #[unsafe(no_mangle)]
