@@ -14,6 +14,7 @@ use std::{
 use bypass_core::{
     dns::Home,
     log::Log,
+    networks::Front,
     proxy::{CERTIFICATE_HOST, Config, serve},
     renamed::{Authority, Replay},
     tls,
@@ -85,11 +86,35 @@ async fn setup(certified: &str, censor: Censor) -> Setup {
 }
 
 async fn setup_at(certified: &str, censor: Censor, listen: &str, addrs: &[&str]) -> Setup {
-    setup_homed(certified, censor, listen, addrs, None).await
+    setup_with(certified, censor, listen, addrs, |_| ()).await
 }
 
 /// `home`: what verified DNS says about the site.
 async fn setup_homed(certified: &str, censor: Censor, listen: &str, addrs: &[&str], home: Option<Home>) -> Setup {
+    setup_with(certified, censor, listen, addrs, |config| {
+        config.homes = home.map(|home| (HOST.to_owned(), home)).into_iter().collect();
+    })
+    .await
+}
+
+/// A site whose owner's servers also answer to `front.example`.
+async fn setup_fronted(certified: &str, censor: Censor, listen: &str, addrs: &[&str]) -> Setup {
+    setup_with(certified, censor, listen, addrs, |config| {
+        let front =
+            Front { name: "front.example".into(), proofs: vec!["front.example".into()], main: Some("main.example".into()) };
+        config.hosts.insert("main.example".into(), vec!["::1".parse().unwrap()]);
+        config.fronts = [(HOST.to_owned(), front)].into();
+    })
+    .await
+}
+
+async fn setup_with(
+    certified: &str,
+    censor: Censor,
+    listen: &str,
+    addrs: &[&str],
+    change: impl FnOnce(&mut Config),
+) -> Setup {
     let key = rcgen::KeyPair::generate().unwrap();
     let site = rcgen::CertificateParams::new(vec![certified.to_owned()]).unwrap().self_signed(&key).unwrap();
     let site = site.der().clone();
@@ -151,13 +176,13 @@ async fn setup_homed(certified: &str, censor: Censor, listen: &str, addrs: &[&st
     let device = CertificateDer::from(authority.certificate().to_vec());
     let mut roots = RootCertStore::empty();
     roots.add(site.clone()).unwrap();
-    let config = Config {
+    let mut config = Config {
         hosts: [(HOST.to_owned(), addrs.iter().map(|a| a.parse::<IpAddr>().unwrap()).collect())].into(),
-        homes: home.map(|home| (HOST.to_owned(), home)).into_iter().collect(),
         authority: Some(Arc::new(authority)),
         roots: Arc::new(roots),
         ..Config::default()
     };
+    change(&mut config);
     let log = dir.path().join("bypass.log");
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -340,6 +365,42 @@ async fn a_site_that_is_an_alias_opens_under_it() {
     let s = setup_homed("*.cdn.example", Censor::Exact, "127.0.0.1:0", &["127.0.0.1"], home(&["d1.cdn.example"])).await;
     assert_eq!(s.browse(&s.device).await.unwrap().0, "got ping", "{}", s.log());
     assert!(s.passed.lock().unwrap().contains(&Some("d1.cdn.example".to_owned())), "{}", s.log());
+}
+
+#[tokio::test]
+async fn a_fronted_site_never_shows_its_name_over_ipv6() {
+    let s = setup_fronted("front.example", Censor::Exact, "[::1]:0", &["127.0.0.1", "::1"]).await;
+    assert_eq!(s.browse(&s.device).await.unwrap().0, "got ping", "{}", s.log());
+    // One hello with the real name would block the address for minutes.
+    assert_eq!(s.connections.load(Ordering::SeqCst), 1, "{}", s.log());
+    assert_eq!(*s.passed.lock().unwrap(), [Some("front.example".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_fronted_site_with_no_address_that_works_opens_at_its_owners_main_site() {
+    let s = setup_fronted("front.example", Censor::Exact, "[::1]:0", &["127.0.0.1"]).await;
+    assert_eq!(s.browse(&s.device).await.unwrap().0, "got ping", "{}", s.log());
+    assert_eq!(*s.passed.lock().unwrap(), [Some("front.example".to_owned())]);
+}
+
+#[tokio::test]
+async fn a_fronted_site_that_opens_over_ipv4_is_never_intercepted() {
+    let s = setup_fronted(HOST, Censor::Absent, "127.0.0.1:0", &["127.0.0.1", "::1"]).await;
+    assert_eq!(s.browse(&s.site).await.unwrap().0, "got ping", "{}", s.log());
+    assert_eq!(*s.passed.lock().unwrap(), [Some(HOST.to_owned())]);
+}
+
+#[tokio::test]
+async fn a_fronted_site_with_only_ipv6_is_never_intercepted_unless_blocked() {
+    let s = setup_fronted(HOST, Censor::Absent, "[::1]:0", &["::1"]).await;
+    assert_eq!(s.browse(&s.site).await.unwrap().0, "got ping", "{}", s.log());
+}
+
+#[tokio::test]
+async fn a_front_with_another_owners_certificate_is_refused() {
+    let s = setup_fronted("evil.example", Censor::Exact, "[::1]:0", &["127.0.0.1", "::1"]).await;
+    assert!(s.browse(&s.device).await.is_err(), "{}", s.log());
+    assert!(s.log().contains("tls-shared-address ::1: not accepted by server"), "{}", s.log());
 }
 
 #[tokio::test]

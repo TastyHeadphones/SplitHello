@@ -45,8 +45,13 @@ real iPhone.
 
 ## Limits
 
-- Sites blocked by address stay unreachable without a server abroad: among them
-  Google, YouTube and Telegram.
+- Google and YouTube are blocked by address over IPv4, so they need a connection
+  with IPv6 and the certificate installed. From one server in Guangzhou the
+  engine opened Search, Gmail, Maps and YouTube's pages, on one evening. Videos
+  have not been seen to play there. Google sends iPhones in China from
+  `google.com` to a page that does not exist: use `google.com.hk`.
+- Other sites blocked by address, such as Telegram, stay unreachable without a
+  server abroad.
 - A few sites blocked by name, such as Wattpad and OK.ru, found no way through.
 - It does not hide you. The network still sees which addresses you connect to.
 - Apps that ignore the system proxy are not covered.
@@ -58,7 +63,7 @@ real iPhone.
 
 | | Tried |
 |---|---|
-| HTTPS | TLS records split in several ways, with and without TCP splitting; an encrypted, dotted or missing site name; a content network's shared address; HTTP/3 |
+| HTTPS | TLS records split in several ways, with and without TCP splitting; an encrypted, dotted or missing site name; a content network's shared address; an unblocked name of Google's, over IPv6; HTTP/3 |
 | HTTP | Absolute URL; `Host` split across TCP segments; absolute URL with HTTP/1.0; unchanged; redirect to HTTPS |
 | DNS | Three kinds of second question that hide the first; other regions' answers; DNS over HTTPS with an encrypted name; the system resolver |
 

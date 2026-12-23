@@ -25,7 +25,7 @@ use crate::{
     dns::{self, A, AAAA, Home},
     http::{self, HttpMethod, Request, Target},
     log::Log,
-    networks::{self, Shared},
+    networks::{self, Front, Shared},
     quic,
     renamed::{self, Authority, Connector, Name, Replay},
     tls::{self, TlsMethod},
@@ -64,6 +64,8 @@ pub struct Config {
     pub hosts: HashMap<String, Vec<IpAddr>>,
     /// Fixed homes, for tests: known without asking.
     pub homes: HashMap<String, Home>,
+    /// Fixed fronts, for tests: besides the known ones.
+    pub fronts: HashMap<String, Front>,
     /// Networks to ask for addresses near, when the closest are blocked.
     pub far: Vec<[u8; 3]>,
     /// Resolvers that answer for the network a query names.
@@ -88,6 +90,7 @@ impl Default for Config {
             doh: vec![ip("1.1.1.1"), ip("8.8.8.8"), ip("9.9.9.9")],
             hosts: HashMap::new(),
             homes: HashMap::new(),
+            fronts: HashMap::new(),
             // Germany, France, Texas, Brazil, and the coasts of the United States.
             far: vec![[91, 10, 20], [90, 1, 10], [128, 83, 40], [200, 147, 3], [99, 100, 10], [73, 162, 10]],
             far_resolvers: vec![(ip("8.8.8.8"), 53).into(), (ip("8.8.4.4"), 53).into()],
@@ -275,6 +278,8 @@ pub struct Proxy {
     dialer: Option<quic::Dialer>,
     detours: Mutex<HashMap<String, (Detour, Instant)>>,
     homes: Mutex<HashMap<String, (Home, Instant)>>,
+    /// The address that last worked for each front.
+    front_worked: Mutex<HashMap<String, IpAddr>>,
     /// Cloudflare's keys for encrypted names, and when they were fetched.
     keys: tokio::sync::Mutex<Option<(Vec<u8>, Instant)>>,
 }
@@ -314,6 +319,7 @@ pub async fn serve(listener: TcpListener, config: Config, log: Arc<Log>) {
         dialer: quic::Dialer::new(&config.roots).ok(),
         detours: Mutex::default(),
         homes: Mutex::default(),
+        front_worked: Mutex::default(),
         silent: Mutex::default(),
         keys: Default::default(),
         config,
@@ -490,7 +496,10 @@ impl Proxy {
         }
         let mut direct = std::pin::pin!(self.by_address(host, port, opening, Some(&hello), &scout));
         let mut detour = std::pin::pin!(async {
-            scout.trouble.notified().await;
+            // A site with a front is likely blocked: silence for a moment is
+            // reason enough to look for a detour.
+            let patience = if self.front(host).is_some() { HEAD_START } else { self.config.total_wait };
+            let _ = timeout(patience, scout.trouble.notified()).await;
             self.detour(host, port, opening, &hello, &scout).await
         });
         tokio::select! {
@@ -544,6 +553,7 @@ impl Proxy {
         enum Step {
             Home(Option<Home>),
             Edges(Option<Home>),
+            Front(Front, Vec<IpAddr>),
             Done(Detour, io::Result<Server>),
         }
         let start = |detour: Detour, after: Duration| -> BoxFuture<'_, Step> {
@@ -559,8 +569,20 @@ impl Proxy {
             steps.push(start(Detour::Quic(*addr), DETOUR_GAP * i));
         }
         steps.push(Box::pin(async { Step::Home(self.home(host).await) }));
+        if let Some(front) = self.front(host) {
+            steps.push(Box::pin(async {
+                let addrs = self.front_addrs(host, &front).await;
+                Step::Front(front, addrs)
+            }));
+        }
         while let Some(step) = steps.next().await {
             match step {
+                Step::Front(front, addrs) => {
+                    for (i, addr) in (0..).zip(addrs) {
+                        let way = Shared { addr, name: Some(front.name.clone()), proofs: front.proofs.clone() };
+                        steps.push(start(Detour::Shared(way), DETOUR_GAP * i));
+                    }
+                }
                 Step::Home(None) => self.log.line(&format!("TRY {host} dns-verified: no answer")),
                 Step::Home(Some(home)) => {
                     let mut fresh: Vec<IpAddr> = home.addrs.iter().copied().take(3).collect();
@@ -583,7 +605,14 @@ impl Proxy {
                         steps.push(start(Detour::Shared(networks::akamai_way(addr)), Duration::ZERO));
                     }
                 }
-                Step::Done(detour, Ok(server)) => return Some((detour, server)),
+                Step::Done(detour, Ok(server)) => {
+                    if let Detour::Shared(Shared { addr, name: Some(name), .. }) = &detour
+                        && self.front(host).is_some_and(|front| front.name == *name && front.main.is_some())
+                    {
+                        remember(&self.front_worked, name, *addr);
+                    }
+                    return Some((detour, server));
+                }
                 Step::Done(detour, Err(e)) => {
                     let failed = if e.kind() == io::ErrorKind::InvalidData { "not accepted by server" } else { reason(&e) };
                     self.log.line(&format!("TRY {host}:{port} {} {}: {failed}", detour.method().name(), detour.addr()));
@@ -613,6 +642,38 @@ impl Proxy {
             }
         };
         timeout(self.config.connect_wait, connect).await.unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+    }
+
+    fn front(&self, host: &str) -> Option<Front> {
+        self.config.fronts.get(host).cloned().or_else(|| networks::front(host))
+    }
+
+    /// Where to try a front: the address that last worked for it, the site's
+    /// IPv6 addresses, then those of its owner's main site. A forged one is
+    /// harmless: whoever answers still has to show the right certificate.
+    async fn front_addrs(&self, host: &str, front: &Front) -> Vec<IpAddr> {
+        let Some(main) = &front.main else { return self.ipv6(host).await };
+        let (own, main) = tokio::join!(self.ipv6(host), self.ipv6(main));
+        let last = lock(&self.front_worked).get(&front.name).copied();
+        let mut addrs: Vec<IpAddr> = Vec::new();
+        for addr in last.into_iter().chain(own).chain(main) {
+            if !addrs.contains(&addr) {
+                addrs.push(addr);
+            }
+        }
+        addrs
+    }
+
+    async fn ipv6(&self, host: &str) -> Vec<IpAddr> {
+        let mut addrs = match self.config.hosts.get(host) {
+            Some(fixed) => fixed.clone(),
+            None => dns::resolve_udp(host, AAAA, &self.config.resolvers, None, &[], self.config.dns_wait)
+                .await
+                .map_or_else(|_| Vec::new(), |(answer, _)| answer.addrs),
+        };
+        addrs.retain(IpAddr::is_ipv6);
+        addrs.truncate(8);
+        addrs
     }
 
     /// Where the site is, from a resolver that proved who it is, over a
@@ -667,6 +728,7 @@ impl Proxy {
         scout: &Scout,
     ) -> Result<(Server, Method), Failure> {
         let (methods, known) = self.methods(host, opening, hello.is_some());
+        let has_front = hello.is_some() && self.front(host).is_some();
         let once = matches!(opening, Opening::Request(r, _) if !r.is_repeatable());
         let mut seen: Vec<IpAddr> = Vec::new();
         let mut silent: Vec<IpAddr> = Vec::new();
@@ -678,6 +740,10 @@ impl Proxy {
             let mut live =
                 if again { std::mem::take(&mut silent) } else { self.lookup(host, source, &seen).await };
             live.retain(|a| again || !seen.contains(a));
+            // Kept for the front: the site's own name would block them.
+            if has_front && live.iter().chain(&seen).any(IpAddr::is_ipv4) {
+                live.retain(IpAddr::is_ipv4);
+            }
             seen.extend(&live);
             lock(&scout.addrs).extend(&live);
             if !again {

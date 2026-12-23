@@ -85,6 +85,59 @@ const SISTERS: [(&str, Option<&str>, &str); 4] = [
     ("vatican.va", None, "spc.va"),
 ];
 
+/// A name censors let through, that a site's owner answers to at the site's
+/// own addresses. Google's are blocked over IPv4 but, as measured in Guangzhou
+/// in December 2026, not all of them over IPv6: there the name in the hello is,
+/// and a hello that shows it blocks the address for minutes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Front {
+    pub name: String,
+    /// The certificate has to hold one of these, or a name under one.
+    pub proofs: Vec<String>,
+    /// The owner's site whose addresses serve this one too.
+    pub main: Option<String>,
+}
+
+const GOOGLE: [&str; 15] = [
+    "google.com",
+    "youtube.com",
+    "youtube-nocookie.com",
+    "youtu.be",
+    "ytimg.com",
+    "ggpht.com",
+    "googlevideo.com",
+    "googleapis.com",
+    "googleusercontent.com",
+    "gstatic.com",
+    "gmail.com",
+    "goo.gl",
+    "blogger.com",
+    "blogspot.com",
+    "withgoogle.com",
+];
+
+/// Whether `host` is Google's site for a country, like `www.google.co.jp`.
+fn is_national_google(host: &str) -> bool {
+    let labels: Vec<&str> = host.rsplit('.').collect();
+    let is_country = labels[0].len() == 2;
+    is_country
+        && (labels.get(1) == Some(&"google")
+            || matches!(labels.get(1), Some(&"co" | &"com")) && labels.get(2) == Some(&"google"))
+}
+
+pub fn front(host: &str) -> Option<Front> {
+    // Each of YouTube's video servers holds videos of its own.
+    if is_under(host, "googlevideo.com") && host.contains("---") {
+        return Some(Front { name: "www.google.cn".to_owned(), proofs: owned(&["googlevideo.com"]), main: None });
+    }
+    (GOOGLE.iter().any(|site| is_under(host, site)) || is_national_google(host))
+        .then(|| Front {
+            name: "www.google.cn".to_owned(),
+            proofs: owned(&["google.cn"]),
+            main: Some("www.google.com".to_owned()),
+        })
+}
+
 /// A connection that does not name the site.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shared {
@@ -176,6 +229,20 @@ mod tests {
     fn names_are_compared_by_label() {
         assert!(is_under("a.b-cdn.net", "b-cdn.net") && is_under("b-cdn.net", "b-cdn.net"));
         assert!(!is_under("evilb-cdn.net", "b-cdn.net") && !is_under("net", "b-cdn.net"));
+    }
+
+    #[test]
+    fn googles_sites_have_a_front_and_lookalikes_do_not() {
+        for host in ["www.google.com", "google.com.hk", "www.google.de", "www.google.co.jp", "m.youtube.com", "i.ytimg.com"] {
+            let front = front(host).expect(host);
+            assert_eq!((&front.name[..], &front.proofs[0][..]), ("www.google.cn", "google.cn"));
+        }
+        let video = front("rr2---sn-i3b7knsl.googlevideo.com").unwrap();
+        assert_eq!((&video.proofs[0][..], video.main), ("googlevideo.com", None));
+        assert!(front("redirector.googlevideo.com").unwrap().main.is_some());
+        for host in ["google.evil.com", "notgoogle.com", "google.com.evil.org", "google.app.xx", "com", "google"] {
+            assert_eq!(front(host), None, "{host}");
+        }
     }
 
     #[test]
