@@ -47,6 +47,7 @@ public static class Win {
     EnumWindows((window, _) => { int owner; GetWindowThreadProcessId(window, out owner); var text = new StringBuilder(99); GetWindowText(window, text, 99);
       if (owner == process && text.ToString() == "SplitHello" && (hidden || IsWindowVisible(window))) { found = window; return false; } return true; }, IntPtr.Zero);
     return found; }
+  public static void Point(int x, int y) { SetCursorPos(x - 3, y); System.Threading.Thread.Sleep(200); SetCursorPos(x, y); }
   public static void Click(int x, int y, bool right) {
     SetCursorPos(x, y); System.Threading.Thread.Sleep(150);
     mouse_event(right ? 8u : 2u, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(right ? 16u : 4u, 0, 0, 0, IntPtr.Zero); }
@@ -95,7 +96,9 @@ function Tray {
     foreach ($button in $bar.FindAll('Descendants', $name)) { if ($button.Current.Name -like 'SplitHello:*') { return $button } }
   }
 }
-function Says($text) { (Tray).Current.Name -like "*$text*" }
+# Its name can start with what it said first, so only the last part counts.
+function Now { ($n = (Tray).Current.Name).Substring($n.LastIndexOf('SplitHello:')) }
+function Says($text) { (Now).StartsWith($text) }
 function Middle { $r = (Tray).Current.BoundingRectangle; return [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2) }
 function Pick($text, $picture) {
   if (-not (Tray)) { Write-Host 'no icon to click'; return }
@@ -106,7 +109,7 @@ function Pick($text, $picture) {
   if (-not $item) { Write-Host "no '$text' in: $($items -join ', ')"; [Windows.Forms.SendKeys]::SendWait('{ESC}'); return }
   $at = $item.Split('|'); [Win]::Click([int]$at[1], [int]$at[2], $false); Start-Sleep -Milliseconds 500
 }
-function Port { if ((Tray).Current.Name -match '127\.0\.0\.1:(\d+)') { $Matches[1] } }
+function Port { if ((Now) -match '127\.0\.0\.1:(\d+)') { $Matches[1] } }
 function Opens($url, $text) { ((curl.exe -sL -m 30 -x "http://127.0.0.1:$(Port)" $url) -join "`n") -match $text }
 function Load { python "$here\..\load.py" (Port) | Out-Host; $LASTEXITCODE -eq 0 }
 # Windows 11 keeps a new icon behind the arrow by the clock.
@@ -138,7 +141,7 @@ Press 'Open blocked sites'
 Check 'the app says On' (Within 20 { Find 'On' })
 Check 'the icon says On' (Within 10 { Says 'SplitHello: On' })
 if (Tray) { Write-Host ((Tray).Current.Name -replace "`n", ' | ') }
-Photo '2-on'
+$at = Middle; [Win]::Point($at[0], $at[1]); Start-Sleep 2; Photo '2-on'
 Check 'Wikipedia opens' (Opens 'https://www.wikipedia.org/' 'Wikipedia')
 
 Write-Host '== Close the window'
@@ -165,6 +168,7 @@ Write-Host '== The icon menu'
 $used = Port
 Pick 'Turn Off' '4-menu'
 Check 'it turns off' (Within 10 { Says 'SplitHello: Off' })
+$at = Middle; [Win]::Point($at[0], $at[1]); Start-Sleep 2; Photo '4-off'; Write-Host (Tray).Current.Name
 curl.exe -s -m 5 -x "http://127.0.0.1:$used" http://example.com/ | Out-Null
 Check 'the proxy is gone' ($LASTEXITCODE -ne 0)
 Pick 'Turn On'
