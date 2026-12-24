@@ -14,6 +14,8 @@
 )]
 mod backend;
 #[cfg(target_os = "macos")]
+mod awake;
+#[cfg(target_os = "macos")]
 mod system_proxy;
 
 use std::{

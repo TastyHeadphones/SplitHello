@@ -10,7 +10,10 @@ use std::{
 };
 
 #[cfg(target_os = "macos")]
-use crate::system_proxy::{self, SystemProxy};
+use crate::{
+    awake::Awake,
+    system_proxy::{self, SystemProxy},
+};
 use crate::{State, fail, write_log};
 
 /// What the switch last asked for.
@@ -20,7 +23,7 @@ static PORT: AtomicU16 = AtomicU16::new(0);
 /// Held through a change: they take a second on a Mac.
 static CHANGE: Mutex<()> = Mutex::new(());
 #[cfg(target_os = "macos")]
-static SYSTEM: Mutex<Option<SystemProxy>> = Mutex::new(None);
+static SYSTEM: Mutex<Option<(SystemProxy, Awake)>> = Mutex::new(None);
 
 struct Folders {
     log: PathBuf,
@@ -97,7 +100,7 @@ fn turn_on(folders: &Folders) -> Result<(), String> {
     let port = bypass_core::ffi::start(&log_path(), &folders.data).ok_or("The proxy did not start.")?;
     #[cfg(target_os = "macos")]
     if folders.own {
-        *SYSTEM.lock().unwrap_or_else(|e| e.into_inner()) = Some(SystemProxy::set(port, &folders.data)?);
+        *SYSTEM.lock().unwrap_or_else(|e| e.into_inner()) = Some((SystemProxy::set(port, &folders.data)?, Awake::start()));
         write_log("NOTE this Mac's web traffic goes through the proxy until it is turned off");
     }
     if !cfg!(target_os = "macos") || !folders.own {
@@ -109,7 +112,7 @@ fn turn_on(folders: &Folders) -> Result<(), String> {
 
 fn turn_off() {
     #[cfg(target_os = "macos")]
-    if let Some(system) = SYSTEM.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    if let Some((system, _awake)) = SYSTEM.lock().unwrap_or_else(|e| e.into_inner()).take() {
         system.restore();
     }
     bypass_core::ffi::stop();

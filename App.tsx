@@ -1,9 +1,11 @@
-import { cleanup, List, mount, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
-import { Window } from "nsh/desktop";
+import { cleanup, effect, List, mount, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
+import { Application, type CloseReason, isAvailable as isDesktop, Window, type WindowRef } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { Share } from "nsh-extra";
 import { Bypass, type Line, type State } from "bypass-native";
 import { setup } from "./src/setup";
+import { TITLE } from "./src/status";
+import { showStatus } from "./src/tray";
 import { BigSwitch, Button, Page, TextButton } from "./src/ui";
 
 const state = signal<State>("off");
@@ -42,11 +44,10 @@ async function exportLog(anchor?: ViewRef) {
 
 const isOpen = () => state() === "on";
 
-const TITLE: Record<State, string> = {
-  off: "Off",
-  starting: "Turning on…",
-  on: "On",
-  stopping: "Turning off…",
+/** Where it goes on once its window is closed. */
+const STAYS: Record<string, string> = {
+  macos: " You can close this window: SplitHello stays in the menu bar at the top of the screen.",
+  windows: " You can close this window: SplitHello stays by the clock, at the bottom right.",
 };
 
 function hint(): string {
@@ -59,9 +60,7 @@ function hint(): string {
       return "This takes a moment.";
     case "on":
       if (!ready()) return "One step left. Most blocked sites open only after a short setup, which you do once.";
-      return platform.os === "macos"
-        ? "Open any site in your browser. Keep SplitHello open while you browse."
-        : "Open any site in your browser.";
+      return `Open any site in your browser.${STAYS[platform.os] ?? ""}`;
   }
 }
 
@@ -172,8 +171,6 @@ function LogPage() {
 refresh();
 
 function App() {
-  const timer = setInterval(refresh, 1000);
-  cleanup(() => clearInterval(timer));
   BackHandler.on("press", () => {
     if (page() === "home") return false;
     page.set("home");
@@ -196,8 +193,46 @@ function App() {
   );
 }
 
-mount(() => (
-  <Window id="main" defaultSize={{ width: 440, height: 640 }} minSize={{ width: 340, height: 520 }}>
-    {App}
-  </Window>
-));
+let main: WindowRef | undefined;
+
+/** A Mac's apps outlive their window. On Windows only one that is on does, by
+ * the clock. A Linux desktop may have no place for the icon to call it back. */
+function close(reason: CloseReason) {
+  const stays = platform.os === "macos" || (platform.os === "windows" && state() !== "off");
+  if (stays && reason !== "system") main?.hide();
+  else Application.quit();
+}
+
+mount(() => {
+  const timer = setInterval(refresh, 1000);
+  cleanup(() => clearInterval(timer));
+  if (isDesktop) {
+    const show = () => main?.focus();
+    Application.on("reopen", show);
+    effect(() =>
+      showStatus(
+        { state: state(), ready: ready(), problem: problem(), proxy: proxy() },
+        {
+          setOn,
+          show,
+          finishSetup: () => {
+            page.set("setup");
+            show();
+          },
+        },
+      ),
+    );
+  }
+  return (
+    <Window
+      id="main"
+      ref={(window) => (main = window)}
+      closeOnPress={false}
+      onClosePress={({ reason }) => close(reason)}
+      defaultSize={{ width: 440, height: 640 }}
+      minSize={{ width: 340, height: 520 }}
+    >
+      {App}
+    </Window>
+  );
+});

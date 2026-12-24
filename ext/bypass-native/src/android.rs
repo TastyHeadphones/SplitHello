@@ -20,7 +20,7 @@ use nsh::{
     },
 };
 
-use crate::{State, fail};
+use crate::{State, fail, set_problem};
 
 const OFF: u8 = 0;
 /// Between the switch and the service's answer.
@@ -36,8 +36,10 @@ fn context() -> JObject<'static> {
 }
 
 /// Where the log and the certificate are: out of backups, as its key has to be.
+/// The service tells it, as it may run without the screen's `Context`.
+static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
 fn folder() -> PathBuf {
-    static FOLDER: OnceLock<PathBuf> = OnceLock::new();
     FOLDER
         .get_or_init(|| {
             nsh::with_env(|env| {
@@ -58,10 +60,6 @@ fn log_in(folder: &Path) -> PathBuf {
 
 pub fn log_path() -> PathBuf {
     log_in(&folder())
-}
-
-pub fn data_path() -> PathBuf {
-    folder()
 }
 
 pub fn by_hand() -> Option<String> {
@@ -112,7 +110,20 @@ fn setup(certificate: &[u8], method: &str) -> Result<bool> {
     })
 }
 
+/// There while the VPN is on. One left over tells that Android ended it, or the
+/// phone was turned off, and it did not come back.
+fn mark() -> PathBuf {
+    folder().join("on")
+}
+
 pub fn state() -> State {
+    static LOOKED: AtomicBool = AtomicBool::new(false);
+    if !LOOKED.swap(true, Ordering::SeqCst)
+        && STATE.load(Ordering::SeqCst) == OFF
+        && std::fs::remove_file(mark()).is_ok()
+    {
+        fail("Android stopped SplitHello. Turn it on again.");
+    }
     match STATE.load(Ordering::SeqCst) {
         ON => State::On,
         ASKING => State::Starting,
@@ -134,6 +145,10 @@ pub fn set_on(on: bool) {
     // The system may ask the user first, which takes as long as they like.
     std::thread::spawn(|| {
         let allowed = allow();
+        if allowed.is_ok() {
+            // For the status in the notifications: the VPN runs without it too.
+            let _ = futures_executor::block_on(nsh::permissions::request(&["android.permission.POST_NOTIFICATIONS"]));
+        }
         // The switch may have gone off meanwhile.
         if STATE.load(Ordering::SeqCst) != ASKING {
             return;
@@ -210,17 +225,25 @@ fn text(env: &mut JNIEnv<'_>, text: &JString<'_>) -> String {
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_splithello_Tunnel_start(mut env: JNIEnv<'_>, _: JClass<'_>, dir: JString<'_>) -> jint {
     let folder = PathBuf::from(text(&mut env, &dir));
+    let _ = FOLDER.set(folder.clone());
     bypass_core::ffi::start(&log_in(&folder), &folder).map_or(0, jint::from)
 }
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_splithello_Tunnel_started(_: JNIEnv<'_>, _: JClass<'_>, up: jboolean) {
-    STATE.store(if up != 0 { ON } else { OFF }, Ordering::SeqCst);
+    if up != 0 {
+        STATE.store(ON, Ordering::SeqCst);
+        set_problem(None);
+        let _ = std::fs::write(mark(), "");
+    } else {
+        STATE.store(OFF, Ordering::SeqCst);
+    }
 }
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_app_splithello_Tunnel_stop(mut env: JNIEnv<'_>, _: JClass<'_>, why: JString<'_>) {
     STATE.store(OFF, Ordering::SeqCst);
+    let _ = std::fs::remove_file(mark());
     let why = text(&mut env, &why);
     if !why.is_empty() {
         fail(&why);

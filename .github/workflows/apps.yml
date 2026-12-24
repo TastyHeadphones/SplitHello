@@ -1,0 +1,109 @@
+# Uses the desktop apps as a person would on throwaway machines: the switch, the
+# status in the menu bar or by the clock, closing, quitting, crashes and many
+# requests at once. On a Mac also the setup, and whether its settings come back.
+# By hand, or a push to `apps-test`. Android's test runs in an emulator: tests/android.
+name: Apps
+
+on:
+  push:
+    branches: [apps-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NSH_VERSION: v0.10.1
+  RUST_VERSION: 1.100.1
+  RUST_MIN_STACK: "268435456"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos, os: macos-latest, args: "--sign -" }
+          - { name: windows, os: windows-latest }
+          - { name: linux, os: ubuntu-24.04, args: "--format deb" }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache/restore@v6
+        id: app
+        with:
+          path: out
+          key: app-${{ matrix.name }}-${{ hashFiles('core/**', 'ext/**', 'src/**', 'App.tsx', 'nsh.json', 'nsh.lock', 'theme.json', 'icons/**') }}
+
+      - name: Install the Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev \
+            xvfb dbus xdotool imagemagick python3-gi openbox
+
+      - name: Build the app
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install $RUST_VERSION --profile minimal --component rustfmt
+          rustup default $RUST_VERSION
+          case $RUNNER_OS in
+            Windows)
+              export LIBCLANG_PATH='C:\Program Files\LLVM\bin' RUSTC="$(rustup which rustc)"
+              powershell -Command 'irm https://nsh.dev/install.ps1 | iex'
+              export PATH="$(cygpath "$LOCALAPPDATA")/nsh/bin:$PATH" ;;
+            *)
+              curl -fsSL --retry 5 https://nsh.dev/install.sh | sh
+              export PATH="$HOME/.nsh/bin:$PATH" ;;
+          esac
+          [ $RUNNER_OS = macOS ] && nsh component add macos-linker
+          nsh package --target ${{ matrix.name }} ${{ matrix.args }} --out out
+          ls -l out
+
+      # Kept even if the test fails, so that the next run need not build it.
+      - uses: actions/cache/save@v6
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          path: out
+          key: ${{ steps.app.outputs.cache-primary-key }}
+
+      - name: Use the Mac app
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          tests/mac/switch.sh out/SplitHello.app shots
+
+      - name: Use the Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-Item out/*.zip) app
+          powershell -ExecutionPolicy Bypass -File tests/windows/app.ps1 "$PWD\app\SplitHello\SplitHello.exe" "$PWD\shots"
+          exit $LASTEXITCODE
+
+      - name: Use the Linux app
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./out/*.deb
+          grep -h ^Exec= /usr/share/applications/com.example.bypass.desktop
+          command=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' /usr/share/applications/com.example.bypass.desktop | head -1)
+          xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- sh -c \
+            "openbox & /usr/bin/python3 tests/linux/app.py '$command' shots"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shots-${{ matrix.name }}
+          path: shots
+          if-no-files-found: ignore

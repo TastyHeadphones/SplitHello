@@ -13,7 +13,8 @@ import java.util.Arrays;
 /**
  * Runs the local proxy and makes it the system's HTTP proxy. No packets are
  * routed here: apps that ignore the proxy connect as before. The system holds
- * on to a VPN's process, which keeps the proxy alive behind other apps.
+ * on to a VPN's process, which keeps the proxy alive behind other apps, and so
+ * does the notification that shows it is on.
  */
 public final class Tunnel extends VpnService {
     static final String STOP = "app.splithello.STOP";
@@ -44,6 +45,7 @@ public final class Tunnel extends VpnService {
             return START_NOT_STICKY;
         }
         started(true);
+        Status.start(this);
         return START_STICKY;
     }
 
@@ -84,6 +86,7 @@ public final class Tunnel extends VpnService {
             vpn = null;
         }
         stop(why);
+        stopService(new Intent(this, Status.class));
         stopSelf();
     }
 

@@ -10,6 +10,10 @@ publish = false
 bypass-core = { path = "../../core" }
 nsh-core = "0.10.1"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "bitflags", "NSObject", "NSProcessInfo", "NSString"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 futures-executor = "0.3"
 ndk-context = "0.1"
@@ -18,8 +22,14 @@ nsh-platform-android = { version = "0.10.1", default-features = false }
 [package.metadata.nsh.android]
 # Made by android/build.sh.
 libraries = ["android/build/tunnel.jar"]
+permissions = [
+  "android.permission.FOREGROUND_SERVICE",
+  "android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED",
+  "android.permission.POST_NOTIFICATIONS",
+]
 application = [
   """<service android:name="app.splithello.Tunnel" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE"><intent-filter><action android:name="android.net.VpnService"/></intent-filter></service>""",
+  """<service android:name="app.splithello.Status" android:exported="false" android:foregroundServiceType="systemExempted"/>""",
 ]
 
 [target.'cfg(all(target_os = "ios", not(target_abi = "sim")))'.dependencies]

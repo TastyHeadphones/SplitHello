@@ -21,6 +21,11 @@ within() { # <seconds> <command...>
 }
 shows() { "$out/ui" has $name "$1"; }
 click() { "$out/ui" click $name "$1"; }
+bar() { "$out/ui" bar $name "$1"; }
+pick() { "$out/ui" pick $name "$@"; }
+port() { scutil --proxy | awk '/HTTPSPort/ {print $3}'; }
+use() { ps -o rss= -p "$(pgrep -x $name)"; } # memory, in KB
+files() { lsof -p "$(pgrep -x $name)" 2> /dev/null | wc -l; }
 photo() { screencapture -x "$out/$1.png" || echo "no screenshot"; }
 chrome() { # <url> <text>
   perl -e 'alarm 40; exec @ARGV' "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
@@ -58,11 +63,13 @@ open "$app"
 check "the window opens" within 30 shows Off
 sleep 1; photo 1-off; "$out/ui" dump $name
 check "opening it changes no setting" same
+check "the menu bar says Off" within 10 bar Off
 
 echo "== Switch on"
 click "Open blocked sites"
 check "the proxy is set" within 30 proxied
 check "the app says On" within 10 shows On
+check "the menu bar says On" within 10 bar On; bar
 settings; photo 2-on
 
 echo "== Set up"
@@ -92,17 +99,65 @@ check "Google opens in Chrome" chrome https://www.google.com/ Google
 click "Activity log"; sleep 1; photo 8-log
 click Back; sleep 1
 
+echo "== Close the window"
+"$out/ui" close $name; sleep 2; photo 9-closed
+check "the window is gone" fails shows On
+check "the menu bar still says On" bar On
+check "the proxy is still set" proxied
+echo "for a minute and a half, as macOS slows apps no one sees"; sleep 90
+check "Wikipedia still opens" "$out/fetch" https://www.wikipedia.org/ Wikipedia
+check "3000 requests get through" python3 "$here/../load.py" "$(port)"
+before_use=$(use) before_files=$(files)
+for _ in 1 2 3 4; do python3 "$here/../load.py" "$(port)" || failed=1; done
+sleep 3; echo "memory $before_use then $(use) KB, open files $before_files then $(files)"
+check "it does not grow" [ $(($(use) - before_use)) -lt 20000 ]
+check "it leaves nothing open" [ $(($(files) - before_files)) -lt 20 ]
+check "the menu opens the window" pick "Open SplitHello" "$out/9-menu.png"
+check "the window is back" within 10 shows On
+"$out/ui" close $name; sleep 1; open "$app"
+check "so does opening the app again" within 10 shows On
+
+echo "== Switch off and on from the menu bar"
+"$out/ui" close $name; sleep 1
+check "the menu turns it off" pick "Turn Off"
+check "the settings are back" within 30 same
+check "the menu bar says Off" within 10 bar Off
+check "the menu turns it on" pick "Turn On"
+check "the proxy is set" within 30 proxied
+check "the menu bar says On" within 10 bar On
+open "$app"; check "the window is back" within 10 shows On
+
+echo "== Many quick presses"
+for _ in 1 2 3 4 5 6 7 8 9 10 11; do click "Open blocked sites" > /dev/null; done
+check "it ends up off" within 60 bar Off
+sleep 5
+check "it stays off" bar Off
+check "the settings are back" within 30 same
+click "Open blocked sites"
+check "it turns on again" within 30 bar On
+check "the proxy is set" within 30 proxied
+check "Wikipedia opens" "$out/fetch" https://www.wikipedia.org/ Wikipedia
+
 echo "== Switch off"
 click "Open blocked sites"
 check "the settings are back" within 30 same
 check "the app says Off" within 10 shows Off
 check "Wikipedia is blocked again" fails "$out/fetch" https://www.wikipedia.org/ Wikipedia
-photo 9-off
+photo 10-off
 
 echo "== Quit while on"
 click "Open blocked sites"
 check "the proxy is set" within 30 proxied
 osascript -e "quit app \"$name\""
+check "the app quits" within 20 fails pgrep -x $name
+check "the settings are back" within 30 same
+
+echo "== Quit from the menu bar while on"
+open "$app"
+check "the window opens" within 30 shows Off
+click "Open blocked sites"
+check "the proxy is set" within 30 proxied
+check "the menu quits it" pick "Quit $name"
 check "the app quits" within 20 fails pgrep -x $name
 check "the settings are back" within 30 same
 
@@ -126,7 +181,7 @@ open "$app"
 check "the window opens" within 30 shows Off
 click "Open blocked sites"
 check "the app says it is ready" within 30 shows "Open any site in your browser"
-photo 10-again
+photo 11-again
 click "Open blocked sites"
 check "the settings are back" within 30 same
 settings
