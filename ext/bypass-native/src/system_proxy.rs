@@ -1,16 +1,24 @@
 //! The Mac's own proxy settings, which browsers and most apps follow.
 //!
 //! What the settings were is written to a script before they change. A shell
-//! runs it once this process lets go of the shell's input, which also happens
-//! when the app quits or crashes, so the Mac never keeps a proxy that is gone.
+//! makes the change, and runs the script once this process lets go of the
+//! shell's input. That also happens when the app quits or crashes, even halfway
+//! through the change, so the Mac never keeps a proxy that is gone.
 
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
 };
 
 const TOOL: &str = "/usr/sbin/networksetup";
+/// `$0` undoes the change `$1`. No signal may come between the two.
+const KEEPER: &str = r#"trap '' HUP INT TERM PIPE
+/bin/sh -c "$1" < /dev/null > /dev/null
+echo
+read -r _
+exec /bin/sh "$0" > /dev/null"#;
 const DIRECT: [&str; 6] = ["localhost", "127.0.0.1", "*.local", "10/8", "172.16/12", "192.168/16"];
 
 pub struct SystemProxy {
@@ -26,27 +34,10 @@ impl SystemProxy {
 
     fn set_with(tool: &str, port: u16, dir: &Path) -> Result<Self, String> {
         let services = services(&ask(tool, &["-listallnetworkservices"])?);
-        if services.is_empty() {
-            return Err("this Mac has no network to set up".to_owned());
+        let mut proxy = Self::begin(tool, &services, port, dir)?;
+        if let Some(changed) = &mut proxy.keeper.stdout {
+            let _ = changed.read_exact(&mut [0]);
         }
-        let (mut change, mut undo) = (String::new(), String::new());
-        for service in &services {
-            change += &changed(tool, service, port, &ask(tool, &["-getproxybypassdomains", service])?);
-            undo += &as_it_was(tool, service)?;
-        }
-        let script = script(dir);
-        undo += "rm -f \"$0\"\n";
-        fs::create_dir_all(dir).and_then(|()| fs::write(&script, undo)).map_err(|e| e.to_string())?;
-        let keeper = Command::new("/bin/sh")
-            .args(["-c", "trap '' HUP INT TERM; read -r _; exec /bin/sh \"$0\""])
-            .arg(&script)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        let proxy = Self { keeper };
-        run(&change);
         let set = services.iter().all(|service| {
             ask(tool, &["-getsecurewebproxy", service])
                 .is_ok_and(|now| field(&now, "Enabled") == "Yes" && field(&now, "Port") == port.to_string())
@@ -56,6 +47,31 @@ impl SystemProxy {
         }
         proxy.restore();
         Err("macOS did not let SplitHello change the network settings. Use an administrator account.".to_owned())
+    }
+
+    /// Starts the change without waiting for it.
+    fn begin(tool: &str, services: &[String], port: u16, dir: &Path) -> Result<Self, String> {
+        if services.is_empty() {
+            return Err("this Mac has no network to set up".to_owned());
+        }
+        let (mut change, mut undo) = (String::new(), String::new());
+        for service in services {
+            change += &changed(tool, service, port, &ask(tool, &["-getproxybypassdomains", service])?);
+            undo += &as_it_was(tool, service)?;
+        }
+        let script = script(dir);
+        undo += "rm -f \"$0\"\n";
+        fs::create_dir_all(dir).and_then(|()| fs::write(&script, undo)).map_err(|e| e.to_string())?;
+        let keeper = Command::new("/bin/sh")
+            .args(["-c", KEEPER])
+            .arg(&script)
+            .arg(change)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(Self { keeper })
     }
 
     /// Puts the settings back as they were.
@@ -83,10 +99,6 @@ fn ask(tool: &str, args: &[&str]) -> Result<String, String> {
         return Err("cannot read the network settings".to_owned());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-fn run(script: &str) {
-    let _ = Command::new("/bin/sh").args(["-c", script]).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 /// The services that are on: the list's first line explains the `*` of the others.
@@ -174,7 +186,8 @@ case $1 in
     k="${1#-set}"; k="$2.${k%state}"; [ "$3" = on ] && echo Yes > "$k.on" || echo No > "$k.on" ;;
   -getautoproxyurl) printf 'URL: %s\nEnabled: %s\n' "$(cat "$2.pac" 2>/dev/null || echo '(null)')" "$(cat "$2.pac.on" 2>/dev/null || echo No)" ;;
   -setautoproxyurl) echo "$3" > "$2.pac"; echo Yes > "$2.pac.on" ;;
-  -setautoproxystate) [ "$3" = on ] && echo Yes > "$2.pac.on" || echo No > "$2.pac.on" ;;
+  -setautoproxystate) [ -e ../slow ] && [ "$3" = off ] && sleep 0.3
+    [ "$3" = on ] && echo Yes > "$2.pac.on" || echo No > "$2.pac.on" ;;
   -getproxyautodiscovery) echo "Auto Proxy Discovery: $(cat "$2.wpad" 2>/dev/null || echo Off)" ;;
   -setproxyautodiscovery) [ "$3" = on ] && echo On > "$2.wpad" || echo Off > "$2.wpad" ;;
   -getproxybypassdomains) cat "$2.direct" 2>/dev/null || echo "There aren't any bypass domains set on $2." ;;
@@ -223,6 +236,19 @@ esac
         assert!(direct.contains("169.254/16") && direct.contains("localhost"), "{direct}");
         assert_eq!(direct.matches("*.local").count(), 1);
         proxy.restore();
+        assert_eq!(in_use(&tool), before);
+        assert!(!script(&dir).exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_crash_halfway_through_the_change_is_undone() {
+        let (dir, tool) = fake("halfway");
+        let before = settings(&tool);
+        fs::write(dir.join("slow"), "").unwrap();
+        let services = services(&ask(&tool, &["-listallnetworkservices"]).unwrap());
+        // Lets go at once, as a crash does.
+        SystemProxy::begin(&tool, &services, 4321, &dir).unwrap().restore();
         assert_eq!(in_use(&tool), before);
         assert!(!script(&dir).exists());
         fs::remove_dir_all(dir).unwrap();

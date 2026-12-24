@@ -106,6 +106,15 @@ osascript -e "quit app \"$name\""
 check "the app quits" within 20 fails pgrep -x $name
 check "the settings are back" within 30 same
 
+echo "== Crash while still switching on"
+open "$app"
+check "the window opens" within 30 shows Off
+click "Open blocked sites"
+check "the change has begun" within 30 test -e "$(dirname "$certificate")/restore-proxy.sh"
+pkill -KILL -x $name
+sleep 5
+check "the settings are back" within 30 same
+
 echo "== Crash while on"
 open "$app"
 check "the window opens" within 30 shows Off
@@ -114,6 +123,7 @@ check "the proxy is set" within 30 proxied
 pkill -KILL -x $name
 check "the settings are back" within 30 same
 open "$app"
+check "the window opens" within 30 shows Off
 click "Open blocked sites"
 check "the app says it is ready" within 30 shows "Open any site in your browser"
 photo 10-again
