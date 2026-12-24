@@ -34,7 +34,7 @@ text = sys.stdin.read()
 for kind in ("HTTP", "HTTPS"):
     if not re.search(rf"^\s*{kind}Enable : 1$", text, re.M):
         text = re.sub(rf"^\s*{kind}(Enable|Proxy|Port) : .*\n", "", text, flags=re.M)
-print(text)'
+print(re.sub(r"^\s*ProxyAuto(ConfigEnable|DiscoveryEnable) : 0\n", "", text, flags=re.M))'
 }
 same() { [ "$(settings)" = "$before" ]; }
 proxied() { settings | grep -q 'HTTPSEnable : 1' && settings | grep -q 'HTTPSProxy : 127.0.0.1'; }
@@ -49,8 +49,6 @@ networksetup -setautoproxyurl "$service" http://127.0.0.1:8099/proxy.pac
 networksetup -setproxybypassdomains "$service" '*.local' 169.254/16
 echo '192.0.2.1 www.wikipedia.org' | sudo tee -a /etc/hosts > /dev/null
 sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder
-# No one is there to enter a password.
-sudo security authorizationdb write com.apple.trust-settings.user allow
 sleep 2
 before=$(settings); echo "$before"
 check "Wikipedia does not open without SplitHello" fails "$out/fetch" https://www.wikipedia.org/ Wikipedia
@@ -69,17 +67,29 @@ settings; photo 2-on
 
 echo "== Set up"
 click "Finish setup"; sleep 1; photo 3-setup
+click "Set up this Mac"; sleep 5; photo 4-password
+check "macOS asks for the password" pgrep -x security
+# No one is there to enter it: refuse, then trust the certificate as root.
+pkill -x security
+check "the app says what to do when it is refused" within 10 shows "The certificate was not added"
+photo 5-refused
+check "Mac apps do not trust SplitHello yet" fails "$out/fetch" https://splithello.internal/ "Setup is done"
+certificate=$(find "$HOME/Library/Application Support" "$HOME/Library/Containers" -name authority.cer 2> /dev/null | head -1)
+sudo security authorizationdb write com.apple.trust-settings.admin allow
+sudo security add-trusted-cert -d -r trustRoot -p ssl -p basic -k /Library/Keychains/System.keychain "$certificate"
 click "Set up this Mac"
 check "the app says the setup is done" within 30 shows "Setup is done"
-photo 4-setup-done
-click OK; sleep 1; photo 5-ready
+photo 6-setup-done
+click OK; sleep 1; photo 7-ready
 
 echo "== Browse"
+check "Mac apps trust SplitHello" "$out/fetch" https://splithello.internal/ "Setup is done"
+check "Chrome trusts SplitHello" chrome https://splithello.internal/ "Setup is done"
 check "Wikipedia opens in a Mac app" "$out/fetch" https://www.wikipedia.org/ Wikipedia
 check "Wikipedia opens in Chrome" chrome https://www.wikipedia.org/ Wikipedia
 check "YouTube opens in Chrome" chrome https://www.youtube.com/ YouTube
 check "Google opens in Chrome" chrome https://www.google.com/ Google
-click "Activity log"; sleep 1; photo 6-log
+click "Activity log"; sleep 1; photo 8-log
 click Back; sleep 1
 
 echo "== Switch off"
@@ -87,7 +97,7 @@ click "Open blocked sites"
 check "the settings are back" within 30 same
 check "the app says Off" within 10 shows Off
 check "Wikipedia is blocked again" fails "$out/fetch" https://www.wikipedia.org/ Wikipedia
-photo 7-off
+photo 9-off
 
 echo "== Quit while on"
 click "Open blocked sites"
@@ -102,6 +112,12 @@ check "the window opens" within 30 shows Off
 click "Open blocked sites"
 check "the proxy is set" within 30 proxied
 pkill -KILL -x $name
+check "the settings are back" within 30 same
+open "$app"
+click "Open blocked sites"
+check "the app says it is ready" within 30 shows "Open any site in your browser"
+photo 10-again
+click "Open blocked sites"
 check "the settings are back" within 30 same
 settings
 

@@ -158,13 +158,16 @@ mod certificate {
             if bypass_core::ffi::certificate(&data).is_none() {
                 return fail("The certificate could not be made.");
             }
-            let done = Command::new("/usr/bin/security")
+            // Without a password if it already is.
+            let done = check() || Command::new("/usr/bin/security")
                 .args(["add-trusted-cert", "-r", "trustRoot", "-p", "ssl", "-p", "basic"])
                 .arg(data.join("authority.cer"))
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
-                .status();
-            if done.is_ok_and(|status| status.success()) && check() {
+                .status()
+                .is_ok_and(|status| status.success())
+                && check();
+            if done {
                 TRUSTED.store(true, Ordering::SeqCst);
                 write_log("CERT trusted on this Mac");
             } else {

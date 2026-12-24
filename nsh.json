@@ -2,6 +2,7 @@
   "name": "SplitHello",
   "id": "com.example.bypass",
   "theme": "theme.json",
+  "icon": "icon.svg",
   "version": "1.0.0",
   "build": 1,
   "dependencies": {

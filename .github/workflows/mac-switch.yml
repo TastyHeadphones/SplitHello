@@ -30,7 +30,7 @@ jobs:
         id: app
         with:
           path: out
-          key: mac-app-${{ hashFiles('core/**', 'ext/**', 'src/**', 'App.tsx', 'nsh.json', 'nsh.lock', 'theme.json') }}
+          key: mac-app-${{ hashFiles('core/**', 'ext/**', 'src/**', 'App.tsx', 'nsh.json', 'nsh.lock', 'theme.json', 'icon.svg') }}
 
       - name: Build the app
         if: steps.app.outputs.cache-hit != 'true'

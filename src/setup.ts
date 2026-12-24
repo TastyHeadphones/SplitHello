@@ -18,7 +18,7 @@ export function setup(proxy: string | null | undefined): Setup {
   switch (platform.os) {
     case "macos":
       return {
-        steps: ["Press the button below.", "Enter your Mac password when macOS asks."],
+        steps: ["Press the button below.", "macOS asks for your Mac password, in a window named “security”. Enter it and press Update Settings."],
         action: "Set up this Mac",
         run: () => Bypass.setUp(),
       };
