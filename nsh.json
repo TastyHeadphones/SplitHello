@@ -2,9 +2,20 @@
   "name": "SplitHello",
   "id": "com.example.bypass",
   "theme": "theme.json",
-  "icon": "icon.svg",
-  "version": "1.0.0",
-  "build": 1,
+  "icon": {
+    "ios": "icons/icon.svg",
+    "web": "icons/icon.svg",
+    "macos": "icons/macos.svg",
+    "windows": "icons/rounded.svg",
+    "linux": "icons/rounded.svg",
+    "android": {
+      "foreground": "icons/android.png",
+      "background": "#0b7a5b",
+      "monochrome": "icons/android.png"
+    }
+  },
+  "version": "1.1.0",
+  "build": 2,
   "dependencies": {
     "bypass-native": {
       "path": "ext/bypass-native"

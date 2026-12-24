@@ -48,8 +48,10 @@ censorship; about 33 appeared only through the engine.
 A data centre is not a phone network, and censorship changes. Treat the numbers
 as one snapshot.
 
-**Status: experimental.** The VPN runs in the Android emulator, outside China. It
-has not run on a real iPhone.
+**Status: experimental.** Only the engine has been run in China. The Android VPN
+was tried in the emulator and the Mac app on a GitHub Actions Mac
+(`tests/mac/`), both outside China. The VPN has not run on a real iPhone, and
+the Windows and Linux apps have not been opened.
 
 ## Limits
 
@@ -122,7 +124,8 @@ nsh package --target ios --sign "Apple Development: …" --profile app.mobilepro
 - `ios/`: the VPN extension (Swift)
 - `ext/bypass-native/`: what the screen calls to switch the VPN, set up the
   certificate and read the log; its `android/` has the VPN service (Java)
-- `App.tsx`, `src/`, `theme.json`: the screens
+- `App.tsx`, `src/`, `theme.json`, `icons/`: the screens and the icon
+- `tests/mac/`: uses the Mac app on a throwaway Mac (Actions > Mac switch)
 
 ## Credits
 
