@@ -1,5 +1,5 @@
 import { cleanup, effect, List, mount, platform, Scroll, signal, Text, View, type ViewRef } from "nsh";
-import { Application, type CloseReason, isAvailable as isDesktop, Window, type WindowRef } from "nsh/desktop";
+import { Application, isAvailable as isDesktop, Window, type WindowRef } from "nsh/desktop";
 import { BackHandler } from "nsh/mobile";
 import { Share } from "nsh-extra";
 import { Bypass, type Line, type State } from "bypass-native";
@@ -197,9 +197,9 @@ let main: WindowRef | undefined;
 
 /** A Mac's apps outlive their window. On Windows only one that is on does, by
  * the clock. A Linux desktop may have no place for the icon to call it back. */
-function close(reason: CloseReason) {
+function close() {
   const stays = platform.os === "macos" || (platform.os === "windows" && state() !== "off");
-  if (stays && reason !== "system") main?.hide();
+  if (stays) main?.hide();
   else Application.quit();
 }
 
@@ -228,7 +228,7 @@ mount(() => {
       id="main"
       ref={(window) => (main = window)}
       closeOnPress={false}
-      onClosePress={({ reason }) => close(reason)}
+      onClosePress={close}
       defaultSize={{ width: 440, height: 640 }}
       minSize={{ width: 340, height: 520 }}
     >
