@@ -226,6 +226,7 @@ mount(() => {
   return (
     <Window
       id="main"
+      title="SplitHello"
       ref={(window) => (main = window)}
       closeOnPress={false}
       onClosePress={close}

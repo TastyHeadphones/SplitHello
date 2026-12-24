@@ -6,7 +6,7 @@ name: Apps
 
 on:
   push:
-    branches: [apps-test]
+    branches: ["apps-test*"]
   workflow_dispatch:
 
 permissions:

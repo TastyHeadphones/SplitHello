@@ -19,6 +19,18 @@ public static class Win {
   [DllImport("user32.dll")] static extern void SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, int data, IntPtr extra);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string text);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr menu, uint item, StringBuilder text, int size, uint flags);
+  [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint item, out Rect rect);
+  // The items of the menu that is open: "text|x|y" of their middles.
+  public static string[] Menu() {
+    var window = FindWindow("#32768", null); if (window == IntPtr.Zero) return new string[0];
+    var menu = SendMessage(window, 0x1E1, IntPtr.Zero, IntPtr.Zero); var items = new string[Math.Max(0, GetMenuItemCount(menu))];
+    for (uint i = 0; i < items.Length; i++) { var text = new StringBuilder(99); Rect r; GetMenuString(menu, i, text, 99, 0x400); GetMenuItemRect(IntPtr.Zero, menu, i, out r);
+      items[i] = text.ToString().Replace("&", "") + "|" + (r.Left + r.Right) / 2 + "|" + (r.Top + r.Bottom) / 2; }
+    return items; }
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
   static Win() { SetProcessDPIAware(); }
   // The icon's place on the screen, if the app has one.
@@ -86,12 +98,10 @@ function Pick($text, $picture) {
   if (-not (Tray)) { Write-Host 'no icon to click'; return }
   $at = Middle; [Win]::Click($at[0], $at[1], $true); Start-Sleep 1
   if ($picture) { Photo $picture }
-  $kind = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::MenuItem)
-  $mine = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
-  $items = $root.FindAll('Descendants', (New-Object Windows.Automation.AndCondition $kind, $mine))
-  $item = $items | Where-Object { $_.Current.Name -eq $text } | Select-Object -First 1
-  if (-not $item) { Write-Host "no '$text' in: $(($items | ForEach-Object { $_.Current.Name }) -join ', ')"; [Windows.Forms.SendKeys]::SendWait('{ESC}'); return }
-  $r = $item.Current.BoundingRectangle; [Win]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2, $false); Start-Sleep -Milliseconds 500
+  $items = [Win]::Menu()
+  $item = $items | Where-Object { $_.Split('|')[0] -ceq $text } | Select-Object -First 1
+  if (-not $item) { Write-Host "no '$text' in: $($items -join ', ')"; [Windows.Forms.SendKeys]::SendWait('{ESC}'); return }
+  $at = $item.Split('|'); [Win]::Click([int]$at[1], [int]$at[2], $false); Start-Sleep -Milliseconds 500
 }
 function Port { if ((Tray).Current.Name -match '127\.0\.0\.1:(\d+)') { $Matches[1] } }
 function Opens($url, $text) { ((curl.exe -sL -m 30 -x "http://127.0.0.1:$(Port)" $url) -join "`n") -match $text }
@@ -104,7 +114,9 @@ function Promote {
 
 Write-Host '== Open the app'
 $app = Start-Process $exe -PassThru
-Check 'the window opens' (Within 60 { Find 'Off' })
+$opened = Within 60 { Find 'Off' }
+Check 'the window opens' $opened
+if (-not $opened -and (Shown)) { [Windows.Automation.AutomationElement]::FromHandle([Win]::Window($app.Id, $false)).FindAll('Descendants', $all) | ForEach-Object { Write-Host "    $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)'" } }
 Check 'it has an icon by the clock' (Within 20 { [Win]::Icon($app.Id) })
 Write-Host "icon at $([Win]::Icon($app.Id))"
 Promote; Start-Sleep 3; Photo '1-off'
