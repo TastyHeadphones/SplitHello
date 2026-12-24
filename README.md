@@ -58,10 +58,9 @@ censorship; about 33 appeared only through the engine.
 A data centre is not a phone network, and censorship changes. Treat the numbers
 as one snapshot.
 
-**Status: experimental.** Only the engine has been run in China. The Android VPN
-was tried in the emulator and the Mac app on a GitHub Actions Mac
-(`tests/mac/`), both outside China. The VPN has not run on a real iPhone, and
-the Windows and Linux apps have not been opened.
+**Status: experimental.** Only the engine has been run in China. The Android app
+is tested in the emulator, and the Mac, Windows and Linux apps on GitHub Actions
+machines (`tests/`), all outside China. The VPN has not run on a real iPhone.
 
 ## Limits
 
