@@ -25,6 +25,9 @@ struct Running {
 const INSTALL: &str = if cfg!(target_os = "ios") {
     "open http://splithello.internal/ in Safari, install it in Settings > General > VPN & Device Management, \
      then turn it on in Settings > General > About > Certificate Trust Settings"
+} else if cfg!(target_os = "android") {
+    "open http://splithello.internal/ in Chrome, then search for CA certificate in Settings and install the \
+     downloaded file there"
 } else {
     "open http://splithello.internal/ in a browser that uses this proxy, then add the file to the trusted roots"
 };
@@ -89,6 +92,11 @@ pub fn start(log_path: &Path, data: &Path) -> Option<u16> {
     let port = port.recv().ok()?;
     *running = Some(Running { port, stop, thread });
     Some(port)
+}
+
+/// This device's certificate, made on first use.
+pub fn certificate(data: &Path) -> Option<Vec<u8>> {
+    Some(Authority::open(data).ok()?.certificate().to_vec())
 }
 
 pub fn stop() {

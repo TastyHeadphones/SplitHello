@@ -35,6 +35,9 @@ const MAX_HEAD: usize = 64 * 1024;
 const MAX_REMEMBERED: usize = 1024;
 /// Where a browser that uses the proxy gets this device's certificate.
 pub const CERTIFICATE_HOST: &str = "splithello.internal";
+const CONFIRMED: &str = "<!doctype html><meta name=viewport content=\"width=device-width\"><title>SplitHello</title>\
+    <body style=\"font:20px/1.5 system-ui;margin:20vh auto;max-width:20em;padding:0 1em\">\
+    <h1>Setup is done</h1><p>You can open blocked sites now.";
 /// How long what opened a host is trusted to be needed: networks change.
 const WORKED_FOR: Duration = Duration::from_secs(1800);
 /// How long an address that swallowed a request is tried last.
@@ -363,7 +366,10 @@ impl Proxy {
             return client.write_all(b"HTTP/1.1 508 Loop Detected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
         }
         if host == CERTIFICATE_HOST {
-            return self.give_certificate(client, matches!(target, Target::Forward(_))).await;
+            return match target {
+                Target::Forward(_) => self.give_certificate(client).await,
+                Target::Tunnel => self.confirm_certificate(client, rest).await,
+            };
         }
         let is_request = matches!(target, Target::Forward(_));
         let opening = match target {
@@ -1064,8 +1070,8 @@ impl Proxy {
         None
     }
 
-    async fn give_certificate(&self, mut client: TcpStream, is_request: bool) -> io::Result<()> {
-        let Some(authority) = self.config.authority.as_ref().filter(|_| is_request) else {
+    async fn give_certificate(&self, mut client: TcpStream) -> io::Result<()> {
+        let Some(authority) = &self.config.authority else {
             return client.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
         };
         let body = authority.certificate();
@@ -1078,6 +1084,28 @@ impl Proxy {
         self.log.line("CERT given to a browser: it works once installed and trusted");
         client.write_all(&[head.as_bytes(), body].concat()).await?;
         client.shutdown().await
+    }
+
+    /// A page that only opens where the certificate is trusted.
+    async fn confirm_certificate(&self, mut client: TcpStream, rest: Vec<u8>) -> io::Result<()> {
+        client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n").await?;
+        let opening = Self::opening(&mut client, rest).await?;
+        let mut browser = self.stand_in(CERTIFICATE_HOST, client, opening, None).await?;
+        let mut head: Vec<u8> = Vec::new();
+        while !head.windows(4).any(|w| w == b"\r\n\r\n") && head.len() < MAX_HEAD {
+            let mut buf = [0; 4096];
+            match timeout(self.config.total_wait, browser.read(&mut buf)).await?? {
+                0 => break,
+                n => head.extend_from_slice(&buf[..n]),
+            }
+        }
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n",
+            CONFIRMED.len()
+        );
+        browser.write_all(&[head.as_bytes(), CONFIRMED.as_bytes()].concat()).await?;
+        browser.shutdown().await
     }
 
     /// Answers the browser in the place of `site`.

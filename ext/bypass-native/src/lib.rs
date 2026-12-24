@@ -1,17 +1,25 @@
 //! What `App.tsx` imports from `bypass-native`: the switch's state, the log
 //! and its export.
 //!
-//! On an iPhone the switch drives the VPN extension. Elsewhere (the iOS
-//! simulator, which has no VPN extensions, other platforms and headless tests) it runs
-//! the same proxy inside the app, which other apps do not use by themselves.
+//! On an iPhone the switch drives the VPN extension, on Android the VPN
+//! service. Elsewhere it runs the same proxy inside the app: a Mac's settings
+//! then send its traffic there, while Windows, Linux and the iOS simulator
+//! leave it to the apps.
 
 #[cfg_attr(all(target_os = "ios", not(target_abi = "sim")), path = "vpn.rs")]
-#[cfg_attr(not(all(target_os = "ios", not(target_abi = "sim"))), path = "in_process.rs")]
+#[cfg_attr(target_os = "android", path = "android.rs")]
+#[cfg_attr(
+    not(any(target_os = "android", all(target_os = "ios", not(target_abi = "sim")))),
+    path = "in_process.rs"
+)]
 mod backend;
+#[cfg(target_os = "macos")]
+mod system_proxy;
 
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::Mutex,
 };
 
 use bypass_core::log::{MAX_BYTES, Log, tail_at};
@@ -51,6 +59,36 @@ pub struct Snapshot {
     pub revision: String,
     /// The newest lines, newest first; left out when `revision` is still current.
     pub lines: Option<Vec<Line>>,
+    /// Whether this device trusts the certificate that most blocked sites need.
+    pub ready: bool,
+    /// Why the last thing asked for did not work, if it did not.
+    pub problem: Option<String>,
+    /// The proxy's address, where apps have to be set to use it by hand.
+    pub proxy: Option<String>,
+}
+
+static PROBLEM: Mutex<Option<String>> = Mutex::new(None);
+
+fn set_problem(problem: Option<String>) {
+    *PROBLEM.lock().unwrap_or_else(|e| e.into_inner()) = problem;
+}
+
+/// Tells the owner, and the log, what went wrong.
+fn fail(why: &str) {
+    write_log(&format!("ERROR {why}"));
+    set_problem(Some(why.to_owned()));
+}
+
+/// Where no one can ask the system about the certificate, the engine leaves a
+/// note once a browser accepts it.
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
+mod by_marker {
+    pub fn trusted() -> bool {
+        bypass_core::renamed::was_trusted(&crate::backend::data_path())
+    }
+
+    /// The browser does it, from the engine's page.
+    pub fn set_up() {}
 }
 
 fn write_log(text: &str) {
@@ -82,12 +120,27 @@ impl Bypass {
             lines.reverse();
             lines
         });
-        Snapshot { state: backend::state(), revision, lines }
+        Snapshot {
+            state: backend::state(),
+            revision,
+            lines,
+            ready: backend::trusted(),
+            problem: PROBLEM.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            proxy: backend::by_hand(),
+        }
     }
 
     /// Asks for the bypass to be on or off; `snapshot` tells how it goes.
     pub fn set_on(on: bool) {
+        set_problem(None);
         backend::set_on(on);
+    }
+
+    /// Starts the certificate's setup as far as the system lets an app:
+    /// a Mac asks for the password, Android opens its settings.
+    pub fn set_up() {
+        set_problem(None);
+        backend::set_up();
     }
 
     /// Writes the whole log to a text file to share, and gives its path.

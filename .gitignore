@@ -2,3 +2,4 @@
 target/
 ios/build/
 .DS_Store
+ext/bypass-native/android/build/

@@ -10,6 +10,18 @@ publish = false
 bypass-core = { path = "../../core" }
 nsh-core = "0.10.1"
 
+[target.'cfg(target_os = "android")'.dependencies]
+futures-executor = "0.3"
+ndk-context = "0.1"
+nsh-platform-android = { version = "0.10.1", default-features = false }
+
+[package.metadata.nsh.android]
+# Made by android/build.sh.
+libraries = ["android/build/tunnel.jar"]
+application = [
+  """<service android:name="app.splithello.Tunnel" android:exported="false" android:permission="android.permission.BIND_VPN_SERVICE"><intent-filter><action android:name="android.net.VpnService"/></intent-filter></service>""",
+]
+
 [target.'cfg(all(target_os = "ios", not(target_abi = "sim")))'.dependencies]
 block2 = "0.6.2"
 dispatch2 = "0.3.1"

@@ -15,7 +15,8 @@ use objc2::rc::Retained;
 use objc2_foundation::{NSArray, NSBundle, NSError, NSFileManager, NSString};
 use objc2_network_extension::{NETunnelProviderManager, NETunnelProviderProtocol, NEVPNStatus};
 
-use crate::{State, write_log};
+pub use crate::by_marker::{set_up, trusted};
+use crate::{State, fail};
 
 type Manager = Retained<NETunnelProviderManager>;
 
@@ -48,6 +49,15 @@ pub fn log_path() -> PathBuf {
             .join("bypass.log")
     })
     .clone()
+}
+
+/// The app group, which has the certificate too.
+pub fn data_path() -> PathBuf {
+    log_path().parent().map_or_else(std::env::temp_dir, PathBuf::from)
+}
+
+pub fn by_hand() -> Option<String> {
+    None
 }
 
 pub fn state() -> State {
@@ -89,7 +99,7 @@ fn refresh() {
     let before = STATUS.swap(status.0 as u8, Ordering::SeqCst);
     let was_up = [NEVPNStatus::Connecting.0, NEVPNStatus::Connected.0].contains(&isize::from(before));
     if status == NEVPNStatus::Disconnected && was_up && WANTED.swap(false, Ordering::SeqCst) {
-        write_log("ERROR the VPN stopped by itself");
+        fail("The VPN stopped by itself.");
     }
 }
 
@@ -100,7 +110,7 @@ fn message(error: *mut NSError) -> Option<String> {
 fn failed(what: &str, why: &str) {
     ASKING.store(false, Ordering::SeqCst);
     WANTED.store(false, Ordering::SeqCst);
-    write_log(&format!("ERROR {what}: {why}"));
+    fail(&format!("{what}: {why}"));
 }
 
 /// Finds the app's VPN configuration, or makes one that is not saved yet.

@@ -16,7 +16,7 @@ use bypass_core::{
     log::Log,
     networks::Front,
     proxy::{CERTIFICATE_HOST, Config, serve},
-    renamed::{Authority, Replay},
+    renamed::{Authority, Replay, was_trusted},
     tls,
 };
 use bytes::{Buf, Bytes};
@@ -260,8 +260,18 @@ impl Setup {
         root: &CertificateDer<'static>,
         protocols: Vec<Vec<u8>>,
     ) -> std::io::Result<tokio_rustls::client::TlsStream<TcpStream>> {
+        self.open_host(HOST, self.server, root, protocols).await
+    }
+
+    async fn open_host(
+        &self,
+        host: &'static str,
+        port: u16,
+        root: &CertificateDer<'static>,
+        protocols: Vec<Vec<u8>>,
+    ) -> std::io::Result<tokio_rustls::client::TlsStream<TcpStream>> {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).await?;
-        stream.write_all(format!("CONNECT {HOST}:{} HTTP/1.1\r\n\r\n", self.server).as_bytes()).await?;
+        stream.write_all(format!("CONNECT {host}:{port} HTTP/1.1\r\n\r\n").as_bytes()).await?;
         let mut ok = [0; 39];
         stream.read_exact(&mut ok).await?;
         let mut roots = RootCertStore::empty();
@@ -272,7 +282,7 @@ impl Setup {
             .with_root_certificates(roots)
             .with_no_client_auth();
         config.alpn_protocols = protocols;
-        let name = ServerName::try_from(HOST).unwrap();
+        let name = ServerName::try_from(host).unwrap();
         TlsConnector::from(Arc::new(config)).connect(name, stream).await
     }
 }
@@ -449,6 +459,25 @@ async fn the_proxy_gives_the_certificate_and_never_the_key() {
     stream.read_to_end(&mut reply).await.unwrap();
     let body = reply.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
     assert_eq!(&reply[body..], &s.device[..]);
+}
+
+#[tokio::test]
+async fn the_confirmation_page_opens_only_where_the_certificate_is_trusted() {
+    let s = setup(HOST, Censor::Exact).await;
+    let trusted = || was_trusted(s.log.parent().unwrap());
+    for (root, opens) in [(&s.site, false), (&s.device, true)] {
+        assert!(!trusted());
+        let page = async {
+            let mut tls = s.open_host(CERTIFICATE_HOST, 443, root, vec![]).await?;
+            tls.write_all(b"GET / HTTP/1.1\r\n\r\n").await?;
+            tls.flush().await?;
+            let mut page = String::new();
+            let _ = tls.read_to_string(&mut page).await;
+            Ok::<_, std::io::Error>(page)
+        };
+        assert_eq!(page.await.is_ok_and(|page| page.contains("Setup is done")), opens, "{}", s.log());
+    }
+    assert!(trusted());
 }
 
 #[test]

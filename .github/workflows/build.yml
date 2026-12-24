@@ -104,6 +104,10 @@ jobs:
         if: startsWith(matrix.name, 'ios')
         run: ios/build.sh
 
+      - name: Build the VPN service
+        if: matrix.name == 'android'
+        run: ext/bypass-native/android/build.sh
+
       - name: Package
         run: nsh package --target "$TARGET" ${{ matrix.args }} --out out
 

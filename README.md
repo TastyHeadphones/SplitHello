@@ -1,24 +1,32 @@
 # SplitHello
 
-An iPhone app with one switch that tries to get past web censorship without a
-server. It has a live log you can export, and nothing else.
+An app with one switch that tries to get past web censorship without a server,
+for Android, iPhone and Mac. There are Windows and Linux builds too.
 
-SplitHello runs a small proxy on the phone. For each site it tries the
+SplitHello runs a small proxy on your device. For each site it tries the
 lightest way first and remembers what worked.
 
 A site that is not blocked gets your browser's own connection, at most split
 into pieces. A blocked one usually needs more: the proxy connects to the site
 itself, checks the site's certificate, and shows your browser a certificate
-made on your phone.
+made on your device.
+
+## What the switch does
+
+| | |
+|---|---|
+| Android 10 or later | Starts a VPN on the phone, which works behind other apps. Android asks once |
+| iPhone | Starts a VPN on the phone. Needs a paid Apple Developer account to install |
+| Mac | Sets the Mac's web proxy and puts your settings back when you turn it off or quit. A proxy file set by your workplace is off in the meantime |
+| Windows, Linux | Starts the proxy. Set its address in your browser yourself |
 
 ## The certificate
 
-Most blocked sites open only after you install and trust this phone's own
-certificate. With the switch on, open `http://splithello.internal/` and follow
-the log's instructions.
+Most blocked sites open only after you install and trust your device's own
+certificate, once. Turn the switch on and press Finish setup.
 
 Know what that means: for those sites SplitHello can read your traffic on the
-phone. The certificate's key is made on the phone and never sent anywhere.
+device. The certificate's key is made there and never sent anywhere.
 Remove the certificate if you stop using the app. Apps that pin their own
 certificates will not accept it.
 
@@ -40,8 +48,8 @@ censorship; about 33 appeared only through the engine.
 A data centre is not a phone network, and censorship changes. Treat the numbers
 as one snapshot.
 
-**Status: experimental.** It runs in the iOS Simulator. The VPN has not run on a
-real iPhone.
+**Status: experimental.** The VPN runs in the Android emulator, outside China. It
+has not run on a real iPhone.
 
 ## Limits
 
@@ -54,7 +62,8 @@ real iPhone.
   server abroad.
 - A few sites blocked by name, such as Wattpad and OK.ru, found no way through.
 - It does not hide you. The network still sees which addresses you connect to.
-- Apps that ignore the system proxy are not covered.
+- Apps that ignore the system proxy are not covered. On Android most apps other
+  than browsers also refuse the certificate.
 - WebSockets do not work on sites reached over HTTP/3.
 - The log, and any export of it, lists the sites visited. Remove what is private
   before posting one in an issue.
@@ -79,6 +88,8 @@ ios/build.sh                                 # the VPN extension: run it first, 
 nsh package --target ios-simulator --run     # simulator
 cargo test --manifest-path core/Cargo.toml   # engine, against a fake censor
 nsh check && nsh test                        # app
+ext/bypass-native/android/build.sh           # Android's VPN service: run it first, then
+nsh package --target android
 ```
 
 The simulator cannot run the VPN. There the switch only starts the proxy, on the
@@ -87,8 +98,7 @@ port the log shows.
 GitHub Actions builds the app for iOS (unsigned), the simulator, macOS (Apple
 silicon), Linux, Windows and Android: Actions > Build > Run workflow, or push a
 `v*` tag. The apps are at the bottom of the run's page (sign in to GitHub to
-download them). Outside the iPhone, the
-switch only starts the proxy, as in the simulator.
+download them).
 
 ## On an iPhone
 
@@ -110,8 +120,9 @@ nsh package --target ios --sign "Apple Development: …" --profile app.mobilepro
 - `core/`: the proxy and the evasion methods (Rust)
 - `core/vendor/`: rustls with one option added, see its README
 - `ios/`: the VPN extension (Swift)
-- `ext/bypass-native/`: what the screen calls to switch the VPN and read the log
-- `App.tsx`, `src/ui.tsx`: the screen
+- `ext/bypass-native/`: what the screen calls to switch the VPN, set up the
+  certificate and read the log; its `android/` has the VPN service (Java)
+- `App.tsx`, `src/`, `theme.json`: the screens
 
 ## Credits
 

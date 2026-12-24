@@ -7,7 +7,7 @@
 use std::{
     collections::HashMap,
     fs, io,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
@@ -61,6 +61,12 @@ pub struct Authority {
     issuer: Issuer<'static, KeyPair>,
     certificate: CertificateDer<'static>,
     leaves: Mutex<HashMap<String, Leaf>>,
+    trusted: PathBuf,
+}
+
+/// Whether a browser has accepted the certificate kept in `dir`.
+pub fn was_trusted(dir: &Path) -> bool {
+    dir.join("authority.trusted").exists()
 }
 
 #[derive(Clone)]
@@ -107,10 +113,16 @@ impl Authority {
                 fs::create_dir_all(dir)?;
                 write_private(&key_path, &key.serialize_der())?;
                 write_private(&certificate_path, &certificate)?;
+                let _ = fs::remove_file(dir.join("authority.trusted"));
                 (key, certificate)
             }
         };
-        Ok(Self { issuer: Issuer::new(authority_params(), key), certificate, leaves: Mutex::default() })
+        Ok(Self {
+            issuer: Issuer::new(authority_params(), key),
+            certificate,
+            leaves: Mutex::default(),
+            trusted: dir.join("authority.trusted"),
+        })
     }
 
     /// What the owner installs.
@@ -161,7 +173,12 @@ impl Authority {
             .with_single_cert(leaf.chain, PrivateKeyDer::Pkcs8(leaf.key.clone_key()))
             .map_err(invalid)?;
         config.alpn_protocols = protocol.map(<[u8]>::to_vec).into_iter().collect();
-        TlsAcceptor::from(Arc::new(config)).accept(browser).await
+        let browser = TlsAcceptor::from(Arc::new(config)).accept(browser).await?;
+        // The app reads this to know that the setup is done.
+        if !self.trusted.exists() {
+            let _ = fs::write(&self.trusted, "");
+        }
+        Ok(browser)
     }
 }
 

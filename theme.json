@@ -1,0 +1,39 @@
+{
+  "cssVars": {
+    "theme": { "radius": "14px" },
+    "light": {
+      "background": "#e9edf3",
+      "foreground": "#1b2436",
+      "muted-foreground": "#55607a",
+      "primary": "#1b2436",
+      "primary-foreground": "#ffffff",
+      "card": "#f8fafc",
+      "card-foreground": "#1b2436",
+      "border": "#cfd6e2",
+      "destructive": "#b3261e",
+      "track": "#c0c9d8",
+      "knob": "#ffffff",
+      "open": "#0b7a5b",
+      "open-foreground": "#ffffff",
+      "open-muted": "#d3f0e5",
+      "open-track": "#095f47"
+    },
+    "dark": {
+      "background": "#182033",
+      "foreground": "#eef2f8",
+      "muted-foreground": "#a5b0c6",
+      "primary": "#eef2f8",
+      "primary-foreground": "#182033",
+      "card": "#212b42",
+      "card-foreground": "#eef2f8",
+      "border": "#35415c",
+      "destructive": "#ffb4ab",
+      "track": "#3a4661",
+      "knob": "#dfe5ef",
+      "open": "#096249",
+      "open-foreground": "#ffffff",
+      "open-muted": "#d3f0e5",
+      "open-track": "#064633"
+    }
+  }
+}

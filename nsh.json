@@ -1,6 +1,7 @@
 {
   "name": "SplitHello",
   "id": "com.example.bypass",
+  "theme": "theme.json",
   "version": "1.0.0",
   "build": 1,
   "dependencies": {
@@ -18,8 +19,19 @@
     "share": true,
     "windows": true,
     "fs": {
-      "read": ["${dataDir}"]
+      "read": [
+        "${dataDir}"
+      ]
+    },
+    "openUrl": {
+      "schemes": [
+        "http",
+        "https"
+      ]
     }
+  },
+  "android": {
+    "minSdk": 29
   },
   "ios": {
     "entitlements": {
