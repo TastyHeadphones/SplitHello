@@ -188,7 +188,7 @@ check("the first one stays", app.poll() is None and says("SplitHello: On")())
 
 print("== Close the window")
 used = port()
-run("xdotool", "windowquit", windows()[-1])
+run("wmctrl", "-c", "SplitHello")
 check("the app ends", wait(20, lambda: app.poll() is not None))
 check("so does the proxy", run("curl", "-s", "-x", f"http://127.0.0.1:{used}", "http://example.com/").returncode != 0)
 

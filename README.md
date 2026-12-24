@@ -20,6 +20,16 @@ made on your device.
 | Mac | Sets the Mac's web proxy and puts your settings back when you turn it off or quit. A proxy file set by your workplace is off in the meantime |
 | Windows, Linux | Starts the proxy. Set its address in your browser yourself |
 
+## Where it shows that it is on
+
+| | |
+|---|---|
+| Mac | In the menu bar at the top: an icon and a word, such as On. Its menu turns SplitHello on and off. You can close the window |
+| Windows | An icon by the clock: green is on, grey off, orange changing, red a problem. A click opens the window, a right click the menu. While it is on you can close the window. Windows 11 may keep the icon behind the arrow: drag it out to always see it |
+| Android | A notification with a Turn off button, and the VPN key at the top |
+| iPhone | The VPN sign at the top, which iOS shows by itself |
+| Linux | An icon in the panel, where the desktop has a place for it. Closing the window ends SplitHello |
+
 ## The certificate
 
 Most blocked sites open only after you install and trust your device's own
@@ -125,7 +135,8 @@ nsh package --target ios --sign "Apple Development: …" --profile app.mobilepro
 - `ext/bypass-native/`: what the screen calls to switch the VPN, set up the
   certificate and read the log; its `android/` has the VPN service (Java)
 - `App.tsx`, `src/`, `theme.json`, `icons/`: the screens and the icon
-- `tests/mac/`: uses the Mac app on a throwaway Mac (Actions > Mac switch)
+- `tests/`: uses the desktop apps on throwaway machines (Actions > Apps), and
+  the Android app in an emulator (`tests/android/status.sh`)
 
 ## Credits
 

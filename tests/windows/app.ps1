@@ -30,7 +30,7 @@ public static class Win {
       return true; }, IntPtr.Zero);
     return found; }
   // The app's window, if it is on the screen.
-  public static IntPtr Main(int process, bool hidden) {
+  public static IntPtr Window(int process, bool hidden) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((window, _) => { int owner; GetWindowThreadProcessId(window, out owner); var text = new StringBuilder(99); GetWindowText(window, text, 99);
       if (owner == process && text.ToString() == "SplitHello" && (hidden || IsWindowVisible(window))) { found = window; return false; } return true; }, IntPtr.Zero);
@@ -60,14 +60,16 @@ function Photo($name) {
   $picture = New-Object Drawing.Bitmap $area.Width, $area.Height
   try { [Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size); $picture.Save("$out\$name.png") } catch { Write-Host "no screenshot: $_" }
 }
-function Shown { [Win]::Main($app.Id, $false) -ne [IntPtr]::Zero }
+function Shown { [Win]::Window($app.Id, $false) -ne [IntPtr]::Zero }
 function Find($text) {
-  $window = [Win]::Main($app.Id, $false)
+  $window = [Win]::Window($app.Id, $false)
   if ($window -eq [IntPtr]::Zero) { return $null }
-  [Windows.Automation.AutomationElement]::FromHandle($window).FindAll('Descendants', $all) | Where-Object { $_.Current.Name -like "*$text*" } | Select-Object -Last 1
+  [Windows.Automation.AutomationElement]::FromHandle($window).FindAll('Descendants', $all) | Where-Object { $_.Current.Name -ceq $text } | Select-Object -Last 1
 }
 function Press($text) {
-  $at = (Find $text).Current.BoundingRectangle
+  $found = Find $text
+  if (-not $found) { Write-Host "no '$text' to press"; return }
+  $at = $found.Current.BoundingRectangle
   [Win]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2, $false)
 }
 # What shows when the pointer rests on the icon: its name to screen readers.
@@ -81,6 +83,7 @@ function Tray {
 function Says($text) { (Tray).Current.Name -like "*$text*" }
 function Middle { $r = (Tray).Current.BoundingRectangle; return [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2) }
 function Pick($text, $picture) {
+  if (-not (Tray)) { Write-Host 'no icon to click'; return }
   $at = Middle; [Win]::Click($at[0], $at[1], $true); Start-Sleep 1
   if ($picture) { Photo $picture }
   $kind = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::MenuItem)
@@ -119,12 +122,12 @@ Write-Host '== Switch on'
 Press 'Open blocked sites'
 Check 'the app says On' (Within 20 { Find 'On' })
 Check 'the icon says On' (Within 10 { Says 'SplitHello: On' })
-Write-Host ((Tray).Current.Name -replace "`n", ' | ')
+if (Tray) { Write-Host ((Tray).Current.Name -replace "`n", ' | ') }
 Photo '2-on'
 Check 'Wikipedia opens' (Opens 'https://www.wikipedia.org/' 'Wikipedia')
 
 Write-Host '== Close the window'
-[Win]::PostMessage([Win]::Main($app.Id, $false), 0x10, 0, 0) | Out-Null
+[Win]::PostMessage([Win]::Window($app.Id, $false), 0x10, 0, 0) | Out-Null
 Check 'the window is gone' (Within 10 { -not (Shown) })
 Start-Sleep 2; Photo '3-closed'
 Check 'the app stays' (-not $app.HasExited)
@@ -136,9 +139,9 @@ Start-Sleep 3; $app.Refresh()
 Write-Host "memory $([int]($memory / 1KB)) then $([int]($app.PrivateMemorySize64 / 1KB)) KB, handles $handles then $($app.HandleCount)"
 Check 'it does not grow' ($app.PrivateMemorySize64 - $memory -lt 20MB)
 Check 'it leaves nothing open' ($app.HandleCount - $handles -lt 100)
-$at = Middle; [Win]::Click($at[0], $at[1], $false)
+if (Tray) { $at = Middle; [Win]::Click($at[0], $at[1], $false) }
 Check 'a click on the icon opens the window' (Within 10 { Shown })
-[Win]::PostMessage([Win]::Main($app.Id, $false), 0x10, 0, 0) | Out-Null; Start-Sleep 1
+[Win]::PostMessage([Win]::Window($app.Id, $false), 0x10, 0, 0) | Out-Null; Start-Sleep 1
 $second = Start-Process $exe -PassThru
 Check 'opening the app again shows the window' (Within 15 { Shown })
 Check 'and leaves one app running' (Within 15 { $second.HasExited -and -not $app.HasExited })
@@ -174,7 +177,7 @@ Check 'it turns on' (Within 20 { Find 'On' })
 Stop-Process -Id $app.Id -Force; Start-Sleep 1
 $app = Start-Process $exe -PassThru
 Check 'it opens after a crash' (Within 40 { Find 'Off' })
-[Win]::PostMessage([Win]::Main($app.Id, $false), 0x10, 0, 0) | Out-Null
+[Win]::PostMessage([Win]::Window($app.Id, $false), 0x10, 0, 0) | Out-Null
 Check 'closing the window while off ends it' (Within 20 { $app.HasExited })
 if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force }
 Get-ChildItem $env:LOCALAPPDATA, $env:APPDATA -Recurse -Filter bypass.log -ErrorAction SilentlyContinue | Copy-Item -Destination $out

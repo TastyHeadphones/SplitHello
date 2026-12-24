@@ -51,7 +51,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev \
-            xvfb dbus xdotool imagemagick python3-gi openbox
+            xvfb dbus xdotool wmctrl imagemagick python3-gi openbox
 
       - name: Build the app
         if: steps.app.outputs.cache-hit != 'true'
