@@ -84,11 +84,14 @@ function Press($text) {
   $at = $found.Current.BoundingRectangle
   [Win]::Click($at.X + $at.Width / 2, $at.Y + $at.Height / 2, $false)
 }
+# Presses the switch wherever it is: it moves as the text below it changes.
+function Toggle { (Find 'Open blocked sites').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
 # What shows when the pointer rests on the icon: its name to screen readers.
 function Tray {
   $name = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty), ([Windows.Automation.ControlType]::Button)
-  foreach ($bar in $root.FindAll('Children', $all)) {
-    if ($bar.Current.ClassName -notmatch 'TrayWnd|Overflow') { continue }
+  # The place behind the arrow can keep an old copy, so the taskbar goes first.
+  $bars = $root.FindAll('Children', $all) | Where-Object { $_.Current.ClassName -match 'TrayWnd|Overflow' } | Sort-Object { $_.Current.ClassName -notmatch 'TrayWnd' }
+  foreach ($bar in $bars) {
     foreach ($button in $bar.FindAll('Descendants', $name)) { if ($button.Current.Name -like 'SplitHello:*') { return $button } }
   }
 }
@@ -159,16 +162,19 @@ Check 'opening the app again shows the window' (Within 15 { Shown })
 Check 'and leaves one app running' (Within 15 { $second.HasExited -and -not $app.HasExited })
 
 Write-Host '== The icon menu'
+$used = Port
 Pick 'Turn Off' '4-menu'
 Check 'it turns off' (Within 10 { Says 'SplitHello: Off' })
+curl.exe -s -m 5 -x "http://127.0.0.1:$used" http://example.com/ | Out-Null
+Check 'the proxy is gone' ($LASTEXITCODE -ne 0)
 Pick 'Turn On'
 Check 'it turns on' (Within 10 { Says 'SplitHello: On' })
 
 Write-Host '== Many quick presses'
-foreach ($i in 1..21) { Press 'Open blocked sites' }
+foreach ($i in 1..21) { Toggle; Start-Sleep -Milliseconds 100 }
 Check 'it ends up off' (Within 30 { Says 'SplitHello: Off' })
 Start-Sleep 3
-Check 'and stays off' (Says 'SplitHello: Off')
+Check 'and stays off' ((Says 'SplitHello: Off') -and (Find 'Off'))
 Press 'Open blocked sites'
 Check 'it turns on again' (Within 20 { Says 'SplitHello: On' })
 Check 'Wikipedia opens' (Opens 'https://www.wikipedia.org/' 'Wikipedia')
